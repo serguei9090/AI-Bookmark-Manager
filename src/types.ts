@@ -10,6 +10,8 @@ export type Bookmark = {
 	manuallyAssigned?: boolean;
 	ignoredDead?: boolean;
 	aiFailed?: boolean;
+	/** Last AI failure message, kept so failures are diagnosable after the fact. */
+	aiError?: string;
 };
 
 export type Folder = {

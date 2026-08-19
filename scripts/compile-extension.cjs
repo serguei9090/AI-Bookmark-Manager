@@ -13,6 +13,15 @@ try {
 	execSync("bun run build", { cwd: rootDir, stdio: "inherit" });
 	console.log("✓ Vite build completed successfully.");
 
+	// The service worker is bundled by the vite build above (see the
+	// bundle-service-worker plugin in vite.config.ts), so dist/background.js
+	// already exists at this point.
+	if (!fs.existsSync(path.join(distDir, "background.js"))) {
+		throw new Error(
+			"dist/background.js missing — the service worker plugin did not run.",
+		);
+	}
+
 	// 2. Generate Manifest V3 manifest.json
 	console.log("📝 Creating manifest.json...");
 	const manifest = {

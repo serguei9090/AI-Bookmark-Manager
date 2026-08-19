@@ -5,7 +5,11 @@ import React, {
 	useEffect,
 	useState,
 } from "react";
-import { autoSortBookmarks, summarizeBookmark } from "./services/aiService";
+import {
+	autoSortBookmarks,
+	summarizeBookmark,
+	withRetry,
+} from "./services/aiService";
 import type {
 	Bookmark,
 	Folder,
@@ -16,6 +20,8 @@ import type {
 	Toast,
 	ToastType,
 } from "./types";
+import { decryptSettings, encryptSettings } from "./utils/crypto";
+import { debugLog } from "./utils/debugLog";
 import { isExtension } from "./utils/urlUtils";
 
 // Initial Data
@@ -47,59 +53,6 @@ const initialSettings: Settings = {
 	monitoredFolderId: "",
 	apiRequestsPerMinute: 15,
 };
-
-const ENCRYPTION_KEY = "nano_banana_salt_2026";
-
-function encryptApiKey(text: string): string {
-	if (!text) return "";
-	let result = "";
-	for (let i = 0; i < text.length; i++) {
-		const charCode = text.charCodeAt(i);
-		const keyChar = ENCRYPTION_KEY.charCodeAt(i % ENCRYPTION_KEY.length);
-		result += String.fromCharCode(charCode ^ keyChar);
-	}
-	return btoa(unescape(encodeURIComponent(result)));
-}
-
-function decryptApiKey(cipherText: string): string {
-	if (!cipherText) return "";
-	try {
-		const decoded = decodeURIComponent(escape(atob(cipherText)));
-		let result = "";
-		for (let i = 0; i < decoded.length; i++) {
-			const charCode = decoded.charCodeAt(i);
-			const keyChar = ENCRYPTION_KEY.charCodeAt(i % ENCRYPTION_KEY.length);
-			result += String.fromCharCode(charCode ^ keyChar);
-		}
-		return result;
-	} catch (_e) {
-		return cipherText;
-	}
-}
-
-function encryptSettings(s: Settings): Settings {
-	return {
-		...s,
-		geminiApiKey: encryptApiKey(s.geminiApiKey || ""),
-		openaiApiKey: encryptApiKey(s.openaiApiKey || ""),
-		ollamaApiKey: encryptApiKey(s.ollamaApiKey || ""),
-		lmstudioApiKey: encryptApiKey(s.lmstudioApiKey || ""),
-		customApiKey: encryptApiKey(s.customApiKey || ""),
-		apiKey: encryptApiKey(s.apiKey || ""),
-	};
-}
-
-function decryptSettings(s: Settings): Settings {
-	return {
-		...s,
-		geminiApiKey: decryptApiKey(s.geminiApiKey || ""),
-		openaiApiKey: decryptApiKey(s.openaiApiKey || ""),
-		ollamaApiKey: decryptApiKey(s.ollamaApiKey || ""),
-		lmstudioApiKey: decryptApiKey(s.lmstudioApiKey || ""),
-		customApiKey: decryptApiKey(s.customApiKey || ""),
-		apiKey: decryptApiKey(s.apiKey || ""),
-	};
-}
 
 // Chrome-protected root bookmark node IDs — never modify these directly
 const CHROME_ROOT_IDS = new Set(["0", "1", "2", "3"]);
@@ -268,6 +221,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 	});
 
 	const isReconcilingRef = React.useRef(false);
+	/** Guards settings persistence until the stored settings have been loaded. */
+	const settingsLoadedRef = React.useRef(false);
 
 	const [history, setHistory] = useState<HistoryEntry[]>(() => {
 		const saved = localStorage.getItem("bm_history");
@@ -358,6 +313,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 									manuallyAssigned: meta.manuallyAssigned || false,
 									ignoredDead: meta.ignoredDead || false,
 									aiFailed: meta.aiFailed || false,
+									aiError: meta.aiError || "",
 								});
 							}
 						}
@@ -414,6 +370,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 						meta.manuallyAssigned || bm.manuallyAssigned || false,
 					ignoredDead: meta.ignoredDead || bm.ignoredDead || false,
 					aiFailed: meta.aiFailed || bm.aiFailed || false,
+					aiError: meta.aiError || bm.aiError || "",
 				};
 			});
 
@@ -459,6 +416,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 			if (savedSettings) {
 				setSettings(decryptSettings(savedSettings));
 			}
+			// Only start persisting once the stored values are in state, otherwise
+			// the first render would write defaults over them (and the background
+			// worker would read a blank monitoredFolderId).
+			settingsLoadedRef.current = true;
 		});
 		getStorageItem<HistoryEntry[]>("bm_history").then((savedHistory) => {
 			if (savedHistory) {
@@ -487,8 +448,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 	}, []);
 
 	useEffect(() => {
-		const encrypted = encryptSettings(settings);
-		setStorageItem("bm_settings", encrypted);
+		if (settingsLoadedRef.current) {
+			const encrypted = encryptSettings(settings);
+			setStorageItem("bm_settings", encrypted);
+		}
 
 		if (settings.darkMode) {
 			document.documentElement.classList.add("dark");
@@ -568,12 +531,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 								folders,
 							);
 							isReconcilingRef.current = false;
-							triggerAutoOrganize(
-								created.id,
-								created.title,
-								created.url || "",
-								created.parentId || null,
-							);
+							// Do NOT auto-organize here: chrome.bookmarks.create above
+							// already fired chrome.bookmarks.onCreated, and the background
+							// worker owns that path. Running it here too would put two
+							// pipelines on the same bookmark, doubling API calls and
+							// racing on the metadata write and the folder move.
 						});
 					});
 				},
@@ -1651,7 +1613,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 				}
 			}
 
-			if (!force && folderId !== targetMonitoredId) return;
+			// Match by name as well as by ID — several folders can share the
+			// monitored name, and the background worker treats them all as monitored.
+			const monitoredName = (
+				folders.find((f) => f.id === targetMonitoredId)?.name || ""
+			).toLowerCase();
+			const isMonitored =
+				folderId === targetMonitoredId ||
+				(monitoredName !== "" &&
+					folders.some(
+						(f) => f.id === folderId && f.name.toLowerCase() === monitoredName,
+					));
+
+			if (!force && !isMonitored) {
+				debugLog({
+					level: "info",
+					stage: "skip",
+					bookmarkId: id,
+					title,
+					message: `Not in monitored folder (added to ${folderId}, monitoring ${targetMonitoredId} "${monitoredName}")`,
+				});
+				return;
+			}
 
 			addToast(`AI Auto-Organizing: "${title}"...`, "info");
 
@@ -1666,7 +1649,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 					dateAdded: Date.now(),
 				};
 
-				const aiResult = await summarizeBookmark(bmObj, settings);
+				debugLog({
+					level: "info",
+					stage: "start",
+					bookmarkId: id,
+					title,
+					message: `Auto-organize started (provider=${settings.provider}, model=${settings.model}, categories=${aiFolders.length})`,
+				});
+
+				const aiResult = await withRetry(
+					() => summarizeBookmark(bmObj, settings),
+					3,
+					1500,
+					(attempt, error) => {
+						const msg = error instanceof Error ? error.message : String(error);
+						debugLog({
+							level: "warn",
+							stage: "summarize",
+							bookmarkId: id,
+							title,
+							message: `Attempt ${attempt}/3 failed: ${msg}`,
+						});
+						addToast(
+							`AI summarize failed, retrying (${attempt + 1}/3) for "${title}"...`,
+							"warning",
+						);
+					},
+				);
 
 				const bmWithAi: Bookmark = {
 					...bmObj,
@@ -1674,10 +1683,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 					summary: aiResult.summary,
 				};
 
-				const sortingMapping = await autoSortBookmarks(
-					[bmWithAi],
-					aiFolders,
-					settings,
+				const sortingMapping = await withRetry(
+					() => autoSortBookmarks([bmWithAi], aiFolders, settings),
+					3,
+					1500,
+					(attempt, error) => {
+						const msg = error instanceof Error ? error.message : String(error);
+						debugLog({
+							level: "warn",
+							stage: "sort",
+							bookmarkId: id,
+							title,
+							message: `Attempt ${attempt}/3 failed: ${msg}`,
+						});
+						addToast(
+							`AI sort failed, retrying (${attempt + 1}/3) for "${title}"...`,
+							"warning",
+						);
+					},
 				);
 
 				let destRealFolderId: string | null = null;
@@ -1718,6 +1741,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 								manuallyAssigned: false,
 								ignoredDead: false,
 								aiFailed: false,
+								aiError: "",
 							};
 							return setStorageItem("bm_metadata_bookmarks", meta);
 						},
@@ -1747,6 +1771,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 							manuallyAssigned: false,
 							ignoredDead: false,
 							aiFailed: false,
+							aiError: "",
 						};
 						setStorageItem("bm_metadata_bookmarks", meta).then(() => {
 							setBookmarks((prev) =>
@@ -1758,6 +1783,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 												summary: aiResult.summary,
 												folderId: destRealFolderId,
 												aiFailed: false,
+												aiError: "",
 											}
 										: b,
 								),
@@ -1765,6 +1791,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 						});
 					});
 				}
+
+				debugLog({
+					level: "info",
+					stage: "done",
+					bookmarkId: id,
+					title,
+					message: destFolderName
+						? `Moved to "${destFolderName}"`
+						: `No category matched (mapping value: ${JSON.stringify(sortingMapping[id] ?? null)})`,
+				});
 
 				if (destFolderName) {
 					addToast(
@@ -1777,6 +1813,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 			} catch (err) {
 				const errMsg = err instanceof Error ? err.message : String(err);
 				console.error("AI Auto-Organize failed for bookmark:", id, err);
+				debugLog({
+					level: "error",
+					stage: "failed",
+					bookmarkId: id,
+					title,
+					message: errMsg,
+				});
 
 				if (isExtension) {
 					getStorageItem("bm_metadata_bookmarks").then((currentMeta) => {
@@ -1784,6 +1827,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 						meta[id] = {
 							...(meta[id] as object),
 							aiFailed: true,
+							aiError: errMsg,
+							aiErrorAt: Date.now(),
 						};
 						setStorageItem("bm_metadata_bookmarks", meta).then(() => {
 							loadData();
@@ -1795,10 +1840,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 						meta[id] = {
 							...(meta[id] as object),
 							aiFailed: true,
+							aiError: errMsg,
+							aiErrorAt: Date.now(),
 						};
 						setStorageItem("bm_metadata_bookmarks", meta).then(() => {
 							setBookmarks((prev) =>
-								prev.map((b) => (b.id === id ? { ...b, aiFailed: true } : b)),
+								prev.map((b) =>
+									b.id === id ? { ...b, aiFailed: true, aiError: errMsg } : b,
+								),
 							);
 						});
 					});

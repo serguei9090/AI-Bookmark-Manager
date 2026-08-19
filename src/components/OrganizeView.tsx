@@ -22,7 +22,7 @@ import {
 	X,
 } from "lucide-react";
 import React, { useCallback, useMemo, useState } from "react";
-import { autoSortBookmarks } from "../services/aiService";
+import { autoSortBookmarks, withRetry } from "../services/aiService";
 import { useAppContext } from "../store";
 import type { Folder as FolderType } from "../types";
 import { getFaviconUrl, parseDomainName } from "../utils/urlUtils";
@@ -408,7 +408,15 @@ export function OrganizeView() {
 			}
 
 			setSortStatus(`Sorting ${webTargets.length} bookmarks...`);
-			const mapping = await autoSortBookmarks(webTargets, aiFolders, settings);
+			const mapping = await withRetry(
+				() => autoSortBookmarks(webTargets, aiFolders, settings),
+				3,
+				1500,
+				(attempt) =>
+					setSortStatus(
+						`AI sort failed, retrying (${attempt + 1}/3) for ${webTargets.length} bookmarks...`,
+					),
+			);
 
 			let reorganizedCount = 0;
 			const skippedCount = bookmarks.length - webTargets.length;

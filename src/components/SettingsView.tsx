@@ -10,6 +10,12 @@ import { useEffect, useState } from "react";
 import { fetchModels, testConnection } from "../services/aiService";
 import { useAppContext } from "../store";
 import type { AIProvider, Settings } from "../types";
+import {
+	clearDebugLog,
+	type DebugLogEntry,
+	formatDebugLog,
+	readDebugLog,
+} from "../utils/debugLog";
 
 export function SettingsView() {
 	const { settings, setSettings, folders, bookmarks, triggerAutoOrganize } =
@@ -27,6 +33,10 @@ export function SettingsView() {
 		message: string;
 	} | null>(null);
 	const [isCustom, setIsCustom] = useState(false);
+	const [debugEntries, setDebugEntries] = useState<DebugLogEntry[] | null>(
+		null,
+	);
+	const [debugCopied, setDebugCopied] = useState(false);
 
 	// Clear fetched model list when provider changes
 	useEffect(() => {
@@ -657,6 +667,30 @@ export function SettingsView() {
 							</p>
 						</div>
 
+						{/* Duplicate monitored folder warning */}
+						{(() => {
+							const monitored = folders.find(
+								(f) => f.id === settings.monitoredFolderId,
+							);
+							const name = (monitored?.name || "ToSort").toLowerCase();
+							const duplicates = folders.filter(
+								(f) => f.name.toLowerCase() === name,
+							);
+							if (duplicates.length < 2) return null;
+							return (
+								<div className="flex items-start gap-2 text-xs text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/30 rounded-lg px-3 py-2">
+									<AlertCircle size={13} className="mt-0.5 shrink-0" />
+									<span>
+										{duplicates.length} folders are named "
+										{monitored?.name || "ToSort"}" (IDs{" "}
+										{duplicates.map((f) => f.id).join(", ")}). All of them are
+										treated as monitored, but merging them into one avoids
+										confusion.
+									</span>
+								</div>
+							);
+						})()}
+
 						{/* Failed Bookmarks retry block */}
 						{(() => {
 							const effectiveFolderId = (() => {
@@ -667,11 +701,24 @@ export function SettingsView() {
 								);
 								return toSort ? toSort.id : "";
 							})();
+							const monitoredName = (
+								folders.find((f) => f.id === effectiveFolderId)?.name || ""
+							).toLowerCase();
+							const monitoredIds = new Set(
+								folders
+									.filter(
+										(f) =>
+											monitoredName && f.name.toLowerCase() === monitoredName,
+									)
+									.map((f) => f.id),
+							);
+							if (effectiveFolderId) monitoredIds.add(effectiveFolderId);
+
 							const failedBookmarks = bookmarks.filter(
 								(b) =>
 									b.aiFailed ||
-									(effectiveFolderId !== "" &&
-										b.folderId === effectiveFolderId &&
+									(b.folderId !== null &&
+										monitoredIds.has(b.folderId) &&
 										!b.summary),
 							);
 
@@ -701,6 +748,14 @@ export function SettingsView() {
 													<span className="text-[10px] text-gray-405 dark:text-gray-500 block truncate">
 														{bm.url}
 													</span>
+													{bm.aiError && (
+														<span
+															className="text-[10px] text-red-500 dark:text-red-400 block truncate mt-0.5"
+															title={bm.aiError}
+														>
+															{bm.aiError}
+														</span>
+													)}
 												</div>
 												<button
 													type="button"
@@ -722,6 +777,89 @@ export function SettingsView() {
 								</div>
 							);
 						})()}
+
+						{/* AI debug log */}
+						<div className="pt-4 border-t border-gray-100 dark:border-gray-750 space-y-3">
+							<div className="flex items-center justify-between gap-3">
+								<div>
+									<h4 className="text-sm font-bold dark:text-white">
+										AI Debug Log
+									</h4>
+									<p className="text-xs text-gray-500 dark:text-gray-450">
+										Last 200 auto-organize events, including background ones.
+										Survives popup and service worker restarts.
+									</p>
+								</div>
+								<div className="flex items-center gap-2 shrink-0">
+									<button
+										type="button"
+										onClick={async () => {
+											setDebugEntries(await readDebugLog());
+										}}
+										className="px-3 py-1.5 text-xs font-semibold bg-gray-100 hover:bg-gray-200 dark:bg-gray-900 dark:hover:bg-gray-750 dark:text-gray-250 rounded-lg transition-all cursor-pointer active:scale-95"
+									>
+										{debugEntries === null ? "Show Log" : "Refresh"}
+									</button>
+									{debugEntries !== null && (
+										<>
+											<button
+												type="button"
+												onClick={async () => {
+													const entries = await readDebugLog();
+													await navigator.clipboard.writeText(
+														formatDebugLog(entries),
+													);
+													setDebugCopied(true);
+													setTimeout(() => setDebugCopied(false), 2000);
+												}}
+												className="px-3 py-1.5 text-xs font-semibold bg-blue-50 hover:bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:hover:bg-blue-900/40 dark:text-blue-400 rounded-lg transition-all cursor-pointer active:scale-95"
+											>
+												{debugCopied ? "Copied!" : "Copy"}
+											</button>
+											<button
+												type="button"
+												onClick={async () => {
+													await clearDebugLog();
+													setDebugEntries([]);
+												}}
+												className="px-3 py-1.5 text-xs font-semibold bg-red-50 hover:bg-red-100 text-red-700 dark:bg-red-950/40 dark:hover:bg-red-900/40 dark:text-red-400 rounded-lg transition-all cursor-pointer active:scale-95"
+											>
+												Clear
+											</button>
+										</>
+									)}
+								</div>
+							</div>
+
+							{debugEntries !== null && (
+								<div className="max-h-72 overflow-auto rounded-xl border border-gray-100 dark:border-gray-750 bg-gray-50/50 dark:bg-gray-900/30 p-3 font-mono text-[10px] leading-relaxed">
+									{debugEntries.length === 0 ? (
+										<span className="text-gray-500">
+											No entries yet. Add a bookmark to the monitored folder and
+											refresh.
+										</span>
+									) : (
+										[...debugEntries].reverse().map((entry) => (
+											<div
+												key={`${entry.ts}-${entry.stage}-${entry.bookmarkId ?? ""}`}
+												className={
+													entry.level === "error"
+														? "text-red-500 dark:text-red-400"
+														: entry.level === "warn"
+															? "text-amber-600 dark:text-amber-400"
+															: "text-gray-600 dark:text-gray-400"
+												}
+											>
+												{new Date(entry.ts).toLocaleTimeString()} [
+												{entry.source}/{entry.stage}]
+												{entry.title ? ` "${entry.title}"` : ""}:{" "}
+												{entry.message}
+											</div>
+										))
+									)}
+								</div>
+							)}
+						</div>
 					</div>
 				)}
 			</div>

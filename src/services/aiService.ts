@@ -115,6 +115,27 @@ async function wait(ms: number) {
 	return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+export async function withRetry<T>(
+	fn: (attempt: number) => Promise<T>,
+	attempts = 3,
+	baseDelayMs = 1500,
+	onRetry?: (attempt: number, error: unknown) => void,
+): Promise<T> {
+	let lastError: unknown;
+	for (let attempt = 1; attempt <= attempts; attempt++) {
+		try {
+			return await fn(attempt);
+		} catch (e) {
+			lastError = e;
+			if (attempt < attempts) {
+				onRetry?.(attempt, e);
+				await wait(baseDelayMs * 2 ** (attempt - 1));
+			}
+		}
+	}
+	throw lastError;
+}
+
 async function enforceRateLimit(settings: Settings): Promise<void> {
 	const rpm = settings.apiRequestsPerMinute ?? 15;
 	if (rpm <= 0) return;
@@ -515,6 +536,11 @@ ${bookmarks.map((b) => `- ID: ${b.id}, URL: ${b.url}, Title: ${b.title}`).join("
 					fid === null || fid === "null" || fid === "" ? null : fid;
 			}
 		}
+	}
+	// An empty mapping means the model answered about none of the bookmarks —
+	// a failed response, not a "no category matched" verdict.
+	if (Object.keys(mappingObj).length === 0) {
+		throw new Error("AI returned no bookmark-to-folder mappings.");
 	}
 	return mappingObj;
 }

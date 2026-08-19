@@ -11,7 +11,11 @@ import {
 } from "lucide-react";
 import type React from "react";
 import { useMemo, useState } from "react";
-import { autoSortBookmarks, proposeCategories } from "../services/aiService";
+import {
+	autoSortBookmarks,
+	proposeCategories,
+	withRetry,
+} from "../services/aiService";
 import { useAppContext } from "../store";
 import type { Folder, Proposal } from "../types";
 import { getRealFolderId as sharedGetRealFolderId } from "../utils/folderUtils";
@@ -87,10 +91,8 @@ export function CategoriesView() {
 				setIsSorting(false);
 				return;
 			}
-			const mapping = await autoSortBookmarks(
-				webBookmarks,
-				aiFolders,
-				settings,
+			const mapping = await withRetry(() =>
+				autoSortBookmarks(webBookmarks, aiFolders, settings),
 			);
 			if (mapping && Object.keys(mapping).length > 0) {
 				const updatedBms = bookmarks.map((b) => {
