@@ -605,6 +605,36 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 	}
 });
 
-// Run badge update on load/startup
-chrome.runtime.onStartup.addListener(updateExtensionBadge);
+// Setup context menu for right-clicking extension action icon
+function setupContextMenus() {
+	if (typeof chrome === "undefined" || !chrome.contextMenus) return;
+	chrome.contextMenus.removeAll(() => {
+		chrome.contextMenus.create({
+			id: "open-dashboard",
+			title: "Open Dashboard",
+			contexts: ["action"],
+		});
+	});
+}
+
+chrome.runtime.onInstalled.addListener(() => {
+	setupContextMenus();
+	updateExtensionBadge();
+});
+
+// Run setup on startup/load
+chrome.runtime.onStartup.addListener(() => {
+	setupContextMenus();
+	updateExtensionBadge();
+});
+
+chrome.contextMenus.onClicked.addListener((info) => {
+	if (info.menuItemId === "open-dashboard") {
+		chrome.tabs.create({
+			url: chrome.runtime.getURL("index.html"),
+		});
+	}
+});
+
+setupContextMenus();
 updateExtensionBadge();

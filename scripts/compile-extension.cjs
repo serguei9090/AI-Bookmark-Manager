@@ -41,7 +41,7 @@ try {
 		background: {
 			service_worker: "background.js",
 		},
-		permissions: ["storage", "bookmarks", "notifications"],
+		permissions: ["storage", "bookmarks", "notifications", "contextMenus"],
 		host_permissions: [
 			"https://generativelanguage.googleapis.com/*",
 			"https://api.openai.com/*",
