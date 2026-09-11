@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-09-11
+
+### Added
+- **Native Cross-Device Chrome Sync (Shadow Folder Engine)**: Synchronizes custom metadata (tags, AI summaries, promptContexts, status flags) across all user computers using Google Chrome's native account sync via a managed `.ai_bookmark_metadata` folder, with automatic background write debouncing (800ms) to respect Chrome rate limits.
+- **Automatic Legacy Data Migration**: Seamlessly imports and upgrades existing `chrome.storage.local` and `localStorage` metadata upon startup without data loss or duplication.
+- **Vector Embedding Service**:
+  - Implemented dual-engine embeddings: **Cloud Gemini** (`text-embedding-004`, 768-dim) and **Local ONNX** (`all-MiniLM-L6-v2`, 384-dim).
+  - Added an interactive **Local Embedding Model Manager** modal in Settings with target destination (`Browser Cache / IndexedDB`), download size (~22.8 MB), and progress tracking.
+- **In-App Semantic Search**:
+  - Upgraded the Bookmarks list search bar with an **AI Search** toggle badge.
+  - Computes real-time cosine similarity rankings to find relevant bookmarks even when the title or exact tags do not match the query keywords.
+- **Model Context Protocol (MCP) Server**:
+  - Created standalone `@modelcontextprotocol/sdk` server in `mcp-server/` with tools: `search_bookmarks`, `list_folders`, and `get_bookmark`.
+  - Added **1-Click MCP Client Config Export** in Settings for immediate integration into Claude Desktop, Cursor, Antigravity, and Cline.
+  - Allows AI assistants to search and inspect bookmarks directly from disk without Chrome running.
+
+### Fixed
+- **Sync Folder UI Isolation**: Enforced exclusion of `.ai_bookmark_metadata` and its chunk nodes during bookmark tree traversal so internal sync structures never clutter user folder trees or bookmark lists.
+- **Embedding Persistence**: Extended React store `updateBookmark` and initialization loops to retain vector embedding arrays across browser sessions.
+
 ## [0.5.1] - 2026-05-25
 
 ### Added

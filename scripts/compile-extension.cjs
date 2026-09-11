@@ -27,7 +27,7 @@ try {
 	const manifest = {
 		manifest_version: 3,
 		name: "AI Bookmark Manager",
-		version: "0.5.1",
+		version: "0.6.0",
 		description:
 			"An AI-powered bookmark manager with categorization, summary generation, dark mode, and duplicate detection.",
 		action: {
