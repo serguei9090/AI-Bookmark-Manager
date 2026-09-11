@@ -22,12 +22,12 @@ An AI-powered bookmark manager acting as an interactive Chrome extension simulat
 
 ## 🗺️ Roadmap
 
-- [ ] **Cross-Device Metadata Sync**: Sync AI tags, summaries, and folder prompts natively across computers using Chrome's account sync via managed metadata folders.
-- [ ] **Data Migration Engine**: Auto-migrate existing `chrome.storage.local` data without loss or duplication.
-- [ ] **Local Export for MCP**: Continuous export/sync to a local JSON/SQLite file for offline AI access.
-- [ ] **Vector Embedding Engine**: Dual-engine semantic vectors via Cloud (Gemini `text-embedding-004`) or Local ONNX (`all-MiniLM-L6-v2`) with in-app model download manager.
-- [ ] **In-App Semantic Search**: Instant conceptual vector similarity search across thousands of bookmarks without remembering names or exact tags.
-- [ ] **Model Context Protocol (MCP) Server**: Expose bookmark search, tag filters, and content retrieval to AI assistants (Claude Desktop, Cursor, Antigravity) with one-click configuration export.
+- [x] **Cross-Device Metadata Sync**: Sync AI tags, summaries, and folder prompts natively across computers using Chrome's account sync via managed metadata folders.
+- [x] **Data Migration Engine**: Auto-migrate existing `chrome.storage.local` data without loss or duplication.
+- [x] **Local Export for MCP**: Continuous export/sync to a local JSON/SQLite file for offline AI access.
+- [x] **Vector Embedding Engine**: Dual-engine semantic vectors via Cloud (Gemini `text-embedding-004`) or Local ONNX (`all-MiniLM-L6-v2`) with in-app model download manager.
+- [x] **In-App Semantic Search**: Instant conceptual vector similarity search across thousands of bookmarks without remembering names or exact tags.
+- [x] **Model Context Protocol (MCP) Server**: Expose bookmark search, tag filters, and content retrieval to AI assistants (Claude Desktop, Cursor, Antigravity) with one-click configuration export.
 
 ---
 
