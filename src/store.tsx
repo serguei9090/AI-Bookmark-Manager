@@ -59,6 +59,9 @@ const initialSettings: Settings = {
 	autoOrganizeEnabled: false,
 	monitoredFolderId: "",
 	apiRequestsPerMinute: 15,
+	embeddingProvider: "gemini",
+	localModelDownloaded: false,
+	semanticSearchEnabled: true,
 };
 
 // Chrome-protected root bookmark node IDs — never modify these directly

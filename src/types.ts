@@ -12,6 +12,8 @@ export type Bookmark = {
 	aiFailed?: boolean;
 	/** Last AI failure message, kept so failures are diagnosable after the fact. */
 	aiError?: string;
+	/** Vector embedding representation (e.g., 384 dimensions) */
+	embedding?: number[];
 };
 
 export type Folder = {
@@ -22,6 +24,7 @@ export type Folder = {
 };
 
 export type AIProvider = "openai" | "gemini" | "ollama" | "lmstudio" | "custom";
+export type EmbeddingProvider = "gemini" | "local";
 
 export type Settings = {
 	provider: AIProvider;
@@ -46,6 +49,9 @@ export type Settings = {
 	autoOrganizeEnabled?: boolean;
 	monitoredFolderId?: string;
 	apiRequestsPerMinute?: number;
+	embeddingProvider?: EmbeddingProvider;
+	localModelDownloaded?: boolean;
+	semanticSearchEnabled?: boolean;
 };
 
 export type Proposal = {

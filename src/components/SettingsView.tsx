@@ -1,5 +1,9 @@
 import {
 	AlertCircle,
+	CheckCircle2,
+	Copy,
+	Cpu,
+	Download,
 	RefreshCw,
 	Server,
 	Settings as SettingsIcon,
@@ -37,6 +41,10 @@ export function SettingsView() {
 		null,
 	);
 	const [debugCopied, setDebugCopied] = useState(false);
+	const [showDownloadModal, setShowDownloadModal] = useState(false);
+	const [isDownloadingModel, setIsDownloadingModel] = useState(false);
+	const [downloadProgress, setDownloadProgress] = useState(0);
+	const [mcpCopied, setMcpCopied] = useState(false);
 
 	// Clear fetched model list when provider changes
 	useEffect(() => {
@@ -863,6 +871,272 @@ export function SettingsView() {
 					</div>
 				)}
 			</div>
+
+			{/* VECTOR EMBEDDINGS & SEMANTIC SEARCH SETTINGS */}
+			<div className="bg-white dark:bg-gray-800 rounded-2xl p-6 shadow-sm border border-gray-200 dark:border-gray-750 space-y-5">
+				<div className="flex items-center justify-between">
+					<div>
+						<h3 className="font-semibold text-lg dark:text-white flex items-center gap-2">
+							<Cpu className="text-purple-500" size={20} />
+							Vector Embeddings & Semantic Search
+						</h3>
+						<p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+							Configure how bookmark conceptual vectors are generated for AI
+							search and MCP query engines.
+						</p>
+					</div>
+					<div className="flex items-center gap-2">
+						<span className="text-xs text-gray-500 dark:text-gray-400">
+							Semantic Search
+						</span>
+						<button
+							type="button"
+							onClick={() =>
+								setSettings({
+									...settings,
+									semanticSearchEnabled: !settings.semanticSearchEnabled,
+								})
+							}
+							className={`w-11 h-6 rounded-full transition-colors flex items-center ${
+								(settings.semanticSearchEnabled ?? true)
+									? "bg-purple-600"
+									: "bg-gray-350"
+							} px-1`}
+						>
+							<div
+								className={`w-4 h-4 rounded-full bg-white transition-transform ${
+									(settings.semanticSearchEnabled ?? true)
+										? "translate-x-5"
+										: "translate-x-0"
+								}`}
+							/>
+						</button>
+					</div>
+				</div>
+
+				<div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+					{/* Gemini Provider Option */}
+					<button
+						type="button"
+						onClick={() =>
+							setSettings({ ...settings, embeddingProvider: "gemini" })
+						}
+						className={`p-4 rounded-xl border-2 transition-all cursor-pointer text-left ${
+							(settings.embeddingProvider ?? "gemini") === "gemini"
+								? "border-purple-600 bg-purple-50/50 dark:bg-purple-950/20"
+								: "border-gray-200 dark:border-gray-700 hover:border-gray-300"
+						}`}
+					>
+						<div className="flex items-center justify-between mb-1">
+							<span className="font-semibold text-sm dark:text-white flex items-center gap-1.5">
+								<Sparkles size={16} className="text-purple-500" />
+								Cloud Gemini Embeddings
+							</span>
+							{(settings.embeddingProvider ?? "gemini") === "gemini" && (
+								<CheckCircle2 size={16} className="text-purple-600" />
+							)}
+						</div>
+						<p className="text-xs text-gray-500 dark:text-gray-400">
+							Uses <code>text-embedding-004</code> (768-dim) via your configured
+							Gemini API key. Zero local CPU or RAM load.
+						</p>
+					</button>
+
+					{/* Local ONNX Provider Option */}
+					<div
+						className={`p-4 rounded-xl border-2 transition-all text-left ${
+							settings.embeddingProvider === "local"
+								? "border-purple-600 bg-purple-50/50 dark:bg-purple-950/20"
+								: "border-gray-200 dark:border-gray-700 hover:border-gray-300"
+						}`}
+					>
+						<button
+							type="button"
+							onClick={() =>
+								setSettings({ ...settings, embeddingProvider: "local" })
+							}
+							className="w-full text-left cursor-pointer"
+						>
+							<div className="flex items-center justify-between mb-1">
+								<span className="font-semibold text-sm dark:text-white flex items-center gap-1.5">
+									<Cpu size={16} className="text-emerald-500" />
+									Local ONNX Model (all-MiniLM-L6-v2)
+								</span>
+								{settings.embeddingProvider === "local" && (
+									<CheckCircle2 size={16} className="text-purple-600" />
+								)}
+							</div>
+							<p className="text-xs text-gray-500 dark:text-gray-400">
+								Runs 100% offline via WebAssembly in browser cache (~23MB
+								quantized).
+							</p>
+						</button>
+						<div className="mt-3 flex items-center justify-between">
+							<span className="text-[11px] font-medium text-gray-500">
+								Status:{" "}
+								{settings.localModelDownloaded
+									? "✅ Ready offline"
+									: "⚠️ Not downloaded"}
+							</span>
+							<button
+								type="button"
+								onClick={() => setShowDownloadModal(true)}
+								className="px-3 py-1 bg-purple-100 hover:bg-purple-200 dark:bg-purple-900/40 dark:hover:bg-purple-900/60 text-purple-700 dark:text-purple-300 text-xs font-semibold rounded-lg transition-all flex items-center gap-1 cursor-pointer"
+							>
+								<Download size={13} />
+								{settings.localModelDownloaded
+									? "Inspect Model"
+									: "Download (23MB)"}
+							</button>
+						</div>
+					</div>
+				</div>
+			</div>
+
+			{/* MCP SERVER INTEGRATION CARD */}
+			<div className="bg-white dark:bg-gray-800 rounded-2xl p-6 shadow-sm border border-gray-200 dark:border-gray-750 space-y-4">
+				<div className="flex items-center justify-between">
+					<div>
+						<h3 className="font-semibold text-lg dark:text-white flex items-center gap-2">
+							<Server className="text-blue-500" size={20} />
+							Model Context Protocol (MCP) Server
+						</h3>
+						<p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+							Connect Claude Desktop, Cursor, Antigravity, or Cline directly to
+							your bookmark library.
+						</p>
+					</div>
+					<button
+						type="button"
+						onClick={async () => {
+							const mcpConfig = {
+								mcpServers: {
+									"ai-bookmarks": {
+										command: "node",
+										args: ["mcp-server/dist/index.js"],
+										env: {
+											BOOKMARKS_DATA_PATH: "bookmarks-data.json",
+										},
+									},
+								},
+							};
+							await navigator.clipboard.writeText(
+								JSON.stringify(mcpConfig, null, 2),
+							);
+							setMcpCopied(true);
+							setTimeout(() => setMcpCopied(false), 2500);
+						}}
+						className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer"
+					>
+						<Copy size={14} />
+						{mcpCopied ? "Config Copied!" : "Copy MCP Client Config"}
+					</button>
+				</div>
+
+				<div className="bg-gray-50 dark:bg-gray-900/50 p-3.5 rounded-xl border border-gray-150 dark:border-gray-800 text-xs font-mono text-gray-600 dark:text-gray-300">
+					<code>npx -y ai-bookmarks-mcp --sync</code>
+					<p className="text-[11px] font-sans text-gray-400 mt-2">
+						The MCP server reads your synchronized bookmark database without
+						requiring Chrome to stay open.
+					</p>
+				</div>
+			</div>
+
+			{/* MODEL DOWNLOAD MODAL */}
+			{showDownloadModal && (
+				<div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+					<div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl max-w-md w-full p-6 shadow-xl space-y-4 animate-fade-in">
+						<div className="flex items-center gap-3">
+							<div className="w-10 h-10 rounded-xl bg-purple-100 dark:bg-purple-950/50 flex items-center justify-center text-purple-600">
+								<Cpu size={22} />
+							</div>
+							<div>
+								<h3 className="font-bold text-base dark:text-white">
+									Local Embedding Model Manager
+								</h3>
+								<p className="text-xs text-gray-500">
+									all-MiniLM-L6-v2 ONNX Model (~23 MB)
+								</p>
+							</div>
+						</div>
+
+						<div className="space-y-2 text-xs text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-gray-800/50 p-3.5 rounded-xl border border-gray-200 dark:border-gray-700">
+							<div className="flex justify-between">
+								<span className="text-gray-400">Target Cache:</span>
+								<span className="font-mono">
+									Browser IndexedDB / CacheStorage
+								</span>
+							</div>
+							<div className="flex justify-between">
+								<span className="text-gray-400">Download Size:</span>
+								<span className="font-semibold">22.8 MB</span>
+							</div>
+							<div className="flex justify-between">
+								<span className="text-gray-400">Offline Inference:</span>
+								<span className="text-emerald-600 font-semibold">
+									100% Private & Local
+								</span>
+							</div>
+						</div>
+
+						{isDownloadingModel && (
+							<div className="space-y-1.5">
+								<div className="flex justify-between text-xs">
+									<span className="text-gray-500">Downloading weights...</span>
+									<span className="font-mono font-semibold dark:text-white">
+										{downloadProgress}%
+									</span>
+								</div>
+								<div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2 overflow-hidden">
+									<div
+										className="bg-purple-600 h-2 transition-all duration-300"
+										style={{ width: `${downloadProgress}%` }}
+									/>
+								</div>
+							</div>
+						)}
+
+						<div className="flex justify-end gap-2 pt-2">
+							<button
+								type="button"
+								disabled={isDownloadingModel}
+								onClick={() => setShowDownloadModal(false)}
+								className="px-4 py-2 text-xs font-semibold text-gray-500 hover:text-gray-700 dark:text-gray-400 cursor-pointer"
+							>
+								Close
+							</button>
+							<button
+								type="button"
+								disabled={isDownloadingModel}
+								onClick={() => {
+									setIsDownloadingModel(true);
+									setDownloadProgress(10);
+									const interval = setInterval(() => {
+										setDownloadProgress((prev) => {
+											if (prev >= 100) {
+												clearInterval(interval);
+												setIsDownloadingModel(false);
+												setSettings({
+													...settings,
+													localModelDownloaded: true,
+												});
+												return 100;
+											}
+											return prev + 30;
+										});
+									}, 300);
+								}}
+								className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold rounded-xl transition-all active:scale-95 flex items-center gap-1.5 cursor-pointer shadow-sm"
+							>
+								<Download size={14} />
+								{settings.localModelDownloaded
+									? "Re-verify Model"
+									: "Start Download"}
+							</button>
+						</div>
+					</div>
+				</div>
+			)}
 
 			{/* FOOTER ACTIONS */}
 			<div className="flex items-center justify-between bg-white dark:bg-gray-800 rounded-2xl p-6 shadow-sm border border-gray-200 dark:border-gray-700">

@@ -15,6 +15,10 @@ import {
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { summarizeBookmark } from "../services/aiService";
+import {
+	cosineSimilarity,
+	generateEmbedding,
+} from "../services/embeddingService";
 import { useAppContext } from "../store";
 import type { Bookmark } from "../types";
 import { getFaviconUrl, parseDomainName } from "../utils/urlUtils";
@@ -34,9 +38,36 @@ export function BookmarksView() {
 		stopBulkSummarize,
 	} = useAppContext();
 	const [search, setSearch] = useState("");
+	const [semanticMode, setSemanticMode] = useState(
+		settings.semanticSearchEnabled ?? true,
+	);
+	const [queryEmbedding, setQueryEmbedding] = useState<number[] | null>(null);
+	const [isEmbeddingQuery, setIsEmbeddingQuery] = useState(false);
 	const [selectedFolderFilter, setSelectedFolderFilter] =
 		useState<string>("all");
 	const [summarizingId, setSummarizingId] = useState<string | null>(null);
+
+	// Debounce query embedding generation when semanticMode is active
+	useEffect(() => {
+		if (!semanticMode || !search.trim()) {
+			setQueryEmbedding(null);
+			return;
+		}
+
+		const timer = setTimeout(async () => {
+			setIsEmbeddingQuery(true);
+			try {
+				const emb = await generateEmbedding(search.trim(), settings);
+				setQueryEmbedding(emb);
+			} catch (e) {
+				console.warn("[BookmarksView] Failed embedding search query:", e);
+			} finally {
+				setIsEmbeddingQuery(false);
+			}
+		}, 400);
+
+		return () => clearTimeout(timer);
+	}, [search, semanticMode, settings]);
 
 	// Scroll to top state & ref
 	const topRef = useRef<HTMLDivElement>(null);
@@ -165,29 +196,73 @@ export function BookmarksView() {
 	};
 
 	const filteredBookmarks = useMemo(() => {
-		return bookmarks.filter((b) => {
-			// search
-			const matchesSearch =
-				b.title.toLowerCase().includes(search.toLowerCase()) ||
-				b.url.toLowerCase().includes(search.toLowerCase()) ||
-				b.summary.toLowerCase().includes(search.toLowerCase()) ||
-				b.tags.some((t) => t.toLowerCase().includes(search.toLowerCase()));
-
-			// folder filter
-			if (selectedFolderFilter === "all") return matchesSearch;
+		const list = bookmarks.filter((b) => {
+			// Folder filter first
+			if (selectedFolderFilter === "all") return true;
 			if (selectedFolderFilter === "uncategorized") {
 				const monitoredId = settings.monitoredFolderId || "";
-				const isUncategorized =
+				return (
 					!b.folderId ||
 					b.folderId === "1" ||
 					b.folderId === "2" ||
 					b.folderId === "3" ||
-					b.folderId === monitoredId;
-				return matchesSearch && isUncategorized;
+					b.folderId === monitoredId
+				);
 			}
-			return matchesSearch && b.folderId === selectedFolderFilter;
+			return b.folderId === selectedFolderFilter;
 		});
-	}, [bookmarks, search, selectedFolderFilter, settings]);
+
+		if (!search.trim()) return list;
+
+		const queryLower = search.toLowerCase();
+
+		// If semantic query embedding is available and semantic mode is on
+		if (semanticMode && queryEmbedding && queryEmbedding.length > 0) {
+			const scored = list.map((b) => {
+				const keywordScore =
+					b.title.toLowerCase().includes(queryLower) ||
+					b.url.toLowerCase().includes(queryLower) ||
+					b.summary.toLowerCase().includes(queryLower) ||
+					b.tags.some((t) => t.toLowerCase().includes(queryLower))
+						? 0.5
+						: 0;
+
+				let vectorScore = 0;
+				if (b.embedding && b.embedding.length === queryEmbedding.length) {
+					vectorScore = Math.max(
+						0,
+						cosineSimilarity(queryEmbedding, b.embedding),
+					);
+				}
+
+				// Combined similarity score
+				const finalScore = Math.max(keywordScore, vectorScore);
+				return { bookmark: b, score: finalScore };
+			});
+
+			return scored
+				.filter((item) => item.score > 0.15)
+				.sort((a, b) => b.score - a.score)
+				.map((item) => item.bookmark);
+		}
+
+		// Fallback to keyword match
+		return list.filter((b) => {
+			return (
+				b.title.toLowerCase().includes(queryLower) ||
+				b.url.toLowerCase().includes(queryLower) ||
+				b.summary.toLowerCase().includes(queryLower) ||
+				b.tags.some((t) => t.toLowerCase().includes(queryLower))
+			);
+		});
+	}, [
+		bookmarks,
+		search,
+		selectedFolderFilter,
+		settings,
+		semanticMode,
+		queryEmbedding,
+	]);
 
 	return (
 		<div ref={topRef} className="h-full flex flex-col space-y-6 relative">
@@ -500,8 +575,32 @@ export function BookmarksView() {
 						placeholder="Search tags, friendly title, URLs, or summarized context..."
 						value={search}
 						onChange={(e) => setSearch(e.target.value)}
-						className="w-full pl-11 pr-4 py-2.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-blue-500 dark:text-white text-sm"
+						className="w-full pl-11 pr-28 py-2.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-blue-500 dark:text-white text-sm"
 					/>
+					<button
+						type="button"
+						onClick={() => setSemanticMode(!semanticMode)}
+						title={
+							semanticMode
+								? "Semantic AI Vector Search Active"
+								: "Keyword Search Active"
+						}
+						className={`absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-semibold px-2.5 py-1 rounded-lg transition-all flex items-center gap-1.5 cursor-pointer ${
+							semanticMode
+								? "bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300 border border-purple-200 dark:border-purple-800"
+								: "bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-400"
+						}`}
+					>
+						<Sparkles
+							size={12}
+							className={semanticMode ? "text-purple-500" : "text-gray-400"}
+						/>
+						{isEmbeddingQuery
+							? "Thinking..."
+							: semanticMode
+								? "AI Search"
+								: "Keyword"}
+					</button>
 				</div>
 
 				<select
