@@ -61,11 +61,40 @@ function getDefaultChromeBookmarksPath(): string | null {
 	const localAppData = process.env.LOCALAPPDATA || "";
 
 	const candidates = [
-		path.join(localAppData, "Google", "Chrome", "User Data", "Default", "Bookmarks"),
-		path.join(home, "Library", "Application Support", "Google", "Chrome", "Default", "Bookmarks"),
+		path.join(
+			localAppData,
+			"Google",
+			"Chrome",
+			"User Data",
+			"Default",
+			"Bookmarks",
+		),
+		path.join(
+			home,
+			"Library",
+			"Application Support",
+			"Google",
+			"Chrome",
+			"Default",
+			"Bookmarks",
+		),
 		path.join(home, ".config", "google-chrome", "Default", "Bookmarks"),
-		path.join(localAppData, "Microsoft", "Edge", "User Data", "Default", "Bookmarks"),
-		path.join(localAppData, "BraveSoftware", "Brave-Browser", "User Data", "Default", "Bookmarks"),
+		path.join(
+			localAppData,
+			"Microsoft",
+			"Edge",
+			"User Data",
+			"Default",
+			"Bookmarks",
+		),
+		path.join(
+			localAppData,
+			"BraveSoftware",
+			"Brave-Browser",
+			"User Data",
+			"Default",
+			"Bookmarks",
+		),
 	];
 
 	for (const p of candidates) {
@@ -93,9 +122,19 @@ function parseChromeBookmarksFile(filePath: string): BookmarkData {
 		findMetaFolder(root);
 	}
 
+	type SyncBookmarkMeta = {
+		tags?: string[];
+		summary?: string;
+		embedding?: number[];
+	};
+
+	type SyncFolderMeta = {
+		promptContext?: string;
+	};
+
 	let syncedMeta: {
-		bookmarks: Record<string, any>;
-		folders: Record<string, any>;
+		bookmarks: Record<string, SyncBookmarkMeta>;
+		folders: Record<string, SyncFolderMeta>;
 	} = { bookmarks: {}, folders: {} };
 
 	if (metadataFolder && (metadataFolder as ChromeNode).children) {
@@ -263,30 +302,67 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
 	};
 });
 
-server.setRequestHandler(CallToolRequestSchema, async (req: { params: { name: string; arguments?: Record<string, unknown> } }) => {
-	const data = loadBookmarkData();
+server.setRequestHandler(
+	CallToolRequestSchema,
+	async (req: {
+		params: { name: string; arguments?: Record<string, unknown> };
+	}) => {
+		const data = loadBookmarkData();
 
-	if (req.params.name === "list_folders") {
-		return {
-			content: [
-				{
-					type: "text",
-					text: JSON.stringify(data.folders, null, 2),
-				},
-			],
-		};
-	}
-
-	if (req.params.name === "get_bookmark") {
-		const id = String(req.params.arguments?.id || "");
-		const found = data.bookmarks.find((b) => b.id === id || b.url === id);
-
-		if (!found) {
+		if (req.params.name === "list_folders") {
 			return {
 				content: [
 					{
 						type: "text",
-						text: `No bookmark found matching '${id}'`,
+						text: JSON.stringify(data.folders, null, 2),
+					},
+				],
+			};
+		}
+
+		if (req.params.name === "get_bookmark") {
+			const id = String(req.params.arguments?.id || "");
+			const found = data.bookmarks.find((b) => b.id === id || b.url === id);
+
+			if (!found) {
+				return {
+					content: [
+						{
+							type: "text",
+							text: `No bookmark found matching '${id}'`,
+						},
+					],
+				};
+			}
+
+			return {
+				content: [
+					{
+						type: "text",
+						text: JSON.stringify(found, null, 2),
+					},
+				],
+			};
+		}
+
+		if (req.params.name === "search_bookmarks") {
+			const query = String(req.params.arguments?.query || "").toLowerCase();
+			const limit = Number(req.params.arguments?.limit || 10);
+
+			const matches = data.bookmarks.filter((bm) => {
+				return (
+					bm.title.toLowerCase().includes(query) ||
+					bm.url.toLowerCase().includes(query) ||
+					bm.summary.toLowerCase().includes(query) ||
+					bm.tags.some((t) => t.toLowerCase().includes(query))
+				);
+			});
+
+			return {
+				content: [
+					{
+						type: "text",
+						text: JSON.stringify(matches.slice(0, limit), null, 2),
 					},
 				],
 			};
@@ -296,44 +372,12 @@ server.setRequestHandler(CallToolRequestSchema, async (req: { params: { name: st
 			content: [
 				{
 					type: "text",
-					text: JSON.stringify(found, null, 2),
+					text: `Unknown tool: ${req.params.name}`,
 				},
 			],
 		};
-	}
-
-	if (req.params.name === "search_bookmarks") {
-		const query = String(req.params.arguments?.query || "").toLowerCase();
-		const limit = Number(req.params.arguments?.limit || 10);
-
-		const matches = data.bookmarks.filter((bm) => {
-			return (
-				bm.title.toLowerCase().includes(query) ||
-				bm.url.toLowerCase().includes(query) ||
-				bm.summary.toLowerCase().includes(query) ||
-				bm.tags.some((t) => t.toLowerCase().includes(query))
-			);
-		});
-
-		return {
-			content: [
-				{
-					type: "text",
-					text: JSON.stringify(matches.slice(0, limit), null, 2),
-				},
-			],
-		};
-	}
-
-	return {
-		content: [
-			{
-				type: "text",
-				text: `Unknown tool: ${req.params.name}`,
-			},
-		],
-	};
-});
+	},
+);
 
 async function main() {
 	const transport = new StdioServerTransport();
