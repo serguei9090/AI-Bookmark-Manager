@@ -47,11 +47,11 @@ function AppLayout() {
 	}
 
 	return (
-		<div className="min-h-screen bg-gray-100 dark:bg-gray-955 flex flex-col transition-all duration-300 relative">
+		<div className="min-h-screen bg-slate-50 dark:bg-[#0b0f19] text-slate-900 dark:text-slate-100 flex flex-col transition-colors duration-200 relative">
 			{/* CORE WORKSPACE PANEL */}
 			<div className="flex-1 flex overflow-hidden">
 				<Sidebar activeTab={activeTab} setActiveTab={setActiveTab} />
-				<main className="flex-1 overflow-y-auto px-6 py-8 md:px-10">
+				<main className="flex-1 overflow-y-auto px-6 py-8 md:px-10 bg-slate-50 dark:bg-[#0b0f19]">
 					{activeTab === "bookmarks" && <BookmarksView />}
 					{activeTab === "organize" && <OrganizeView />}
 					{activeTab === "categories" && <CategoriesView />}

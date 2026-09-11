@@ -45,6 +45,7 @@ export function SettingsView() {
 	const [isDownloadingModel, setIsDownloadingModel] = useState(false);
 	const [downloadProgress, setDownloadProgress] = useState(0);
 	const [mcpCopied, setMcpCopied] = useState(false);
+	const [mcpMode, setMcpMode] = useState<"npx" | "local">("npx");
 
 	// Clear fetched model list when provider changes
 	useEffect(() => {
@@ -118,7 +119,7 @@ export function SettingsView() {
 	return (
 		<div className="max-w-3xl mx-auto space-y-8 pb-16">
 			<div>
-				<h2 className="text-3xl font-bold dark:text-white tracking-tight flex items-center gap-3">
+				<h2 className="text-3xl font-bold text-gray-900 dark:text-white tracking-tight flex items-center gap-3">
 					<SettingsIcon
 						className="text-blue-500 animate-spin-hover"
 						size={28}
@@ -290,7 +291,7 @@ export function SettingsView() {
 				)}
 
 				{/* Dynamic Provider URL and API Key Inputs */}
-				<div className="space-y-4 pt-2 border-t border-gray-100 dark:border-gray-750">
+				<div className="space-y-4 pt-2 border-t border-gray-100 dark:border-gray-700">
 					<div>
 						<label
 							htmlFor="endpoint-url"
@@ -410,7 +411,7 @@ export function SettingsView() {
 				</div>
 
 				{/* Unified AI Generation Parameters & Context */}
-				<div className="space-y-4 pt-4 border-t border-gray-100 dark:border-gray-750">
+				<div className="space-y-4 pt-4 border-t border-gray-100 dark:border-gray-700">
 					<div>
 						<label
 							htmlFor="system-instructions"
@@ -640,7 +641,7 @@ export function SettingsView() {
 				</p>
 
 				{settings.autoOrganizeEnabled && (
-					<div className="space-y-4 pt-2 border-t border-gray-100 dark:border-gray-750">
+					<div className="space-y-4 pt-2 border-t border-gray-100 dark:border-gray-700">
 						<div>
 							<label
 								htmlFor="monitored-folder"
@@ -733,7 +734,7 @@ export function SettingsView() {
 							if (failedBookmarks.length === 0) return null;
 
 							return (
-								<div className="pt-4 border-t border-gray-100 dark:border-gray-750 space-y-3">
+								<div className="pt-4 border-t border-gray-100 dark:border-gray-700 space-y-3">
 									<h4 className="text-sm font-bold text-red-500 flex items-center gap-1.5">
 										<AlertCircle size={15} />
 										Unorganized / Failed Bookmarks ({failedBookmarks.length})
@@ -743,7 +744,7 @@ export function SettingsView() {
 										failed to be automatically organized by AI. You can retry
 										processing them.
 									</p>
-									<div className="max-h-60 overflow-y-auto border border-gray-100 dark:border-gray-750 rounded-xl divide-y divide-gray-100 dark:divide-gray-750 bg-gray-50/50 dark:bg-gray-900/30">
+									<div className="max-h-60 overflow-y-auto border border-gray-100 dark:border-gray-700 rounded-xl divide-y divide-gray-100 dark:divide-gray-750 bg-gray-50/50 dark:bg-gray-900/30">
 										{failedBookmarks.map((bm) => (
 											<div
 												key={bm.id}
@@ -787,7 +788,7 @@ export function SettingsView() {
 						})()}
 
 						{/* AI debug log */}
-						<div className="pt-4 border-t border-gray-100 dark:border-gray-750 space-y-3">
+						<div className="pt-4 border-t border-gray-100 dark:border-gray-700 space-y-3">
 							<div className="flex items-center justify-between gap-3">
 								<div>
 									<h4 className="text-sm font-bold dark:text-white">
@@ -840,7 +841,7 @@ export function SettingsView() {
 							</div>
 
 							{debugEntries !== null && (
-								<div className="max-h-72 overflow-auto rounded-xl border border-gray-100 dark:border-gray-750 bg-gray-50/50 dark:bg-gray-900/30 p-3 font-mono text-[10px] leading-relaxed">
+								<div className="max-h-72 overflow-auto rounded-xl border border-gray-100 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-900/30 p-3 font-mono text-[10px] leading-relaxed">
 									{debugEntries.length === 0 ? (
 										<span className="text-gray-500">
 											No entries yet. Add a bookmark to the monitored folder and
@@ -873,7 +874,7 @@ export function SettingsView() {
 			</div>
 
 			{/* VECTOR EMBEDDINGS & SEMANTIC SEARCH SETTINGS */}
-			<div className="bg-white dark:bg-gray-800 rounded-2xl p-6 shadow-sm border border-gray-200 dark:border-gray-750 space-y-5">
+			<div className="bg-white dark:bg-gray-800 rounded-2xl p-6 shadow-sm border border-gray-200 dark:border-gray-700 space-y-5">
 				<div className="flex items-center justify-between">
 					<div>
 						<h3 className="font-semibold text-lg dark:text-white flex items-center gap-2">
@@ -994,10 +995,10 @@ export function SettingsView() {
 			</div>
 
 			{/* MCP SERVER INTEGRATION CARD */}
-			<div className="bg-white dark:bg-gray-800 rounded-2xl p-6 shadow-sm border border-gray-200 dark:border-gray-750 space-y-4">
-				<div className="flex items-center justify-between">
+			<div className="bg-white dark:bg-gray-800 rounded-2xl p-6 shadow-sm border border-gray-200 dark:border-gray-700 space-y-4">
+				<div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
 					<div>
-						<h3 className="font-semibold text-lg dark:text-white flex items-center gap-2">
+						<h3 className="font-semibold text-lg text-gray-900 dark:text-white flex items-center gap-2">
 							<Server className="text-blue-500" size={20} />
 							Model Context Protocol (MCP) Server
 						</h3>
@@ -1006,39 +1007,141 @@ export function SettingsView() {
 							your bookmark library.
 						</p>
 					</div>
-					<button
-						type="button"
-						onClick={async () => {
-							const mcpConfig = {
-								mcpServers: {
-									"ai-bookmarks": {
-										command: "node",
-										args: ["mcp-server/dist/index.js"],
-										env: {
-											BOOKMARKS_DATA_PATH: "bookmarks-data.json",
-										},
-									},
-								},
-							};
-							await navigator.clipboard.writeText(
-								JSON.stringify(mcpConfig, null, 2),
-							);
-							setMcpCopied(true);
-							setTimeout(() => setMcpCopied(false), 2500);
-						}}
-						className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer"
-					>
-						<Copy size={14} />
-						{mcpCopied ? "Config Copied!" : "Copy MCP Client Config"}
-					</button>
+
+					{/* Format Tabs & Copy */}
+					<div className="flex items-center gap-2">
+						<div className="bg-gray-100 dark:bg-gray-900 p-1 rounded-xl flex items-center text-xs font-semibold">
+							<button
+								type="button"
+								onClick={() => setMcpMode("npx")}
+								className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
+									mcpMode === "npx"
+										? "bg-white dark:bg-gray-800 text-blue-600 dark:text-blue-400 shadow-xs"
+										: "text-gray-500 dark:text-gray-400 hover:text-gray-700"
+								}`}
+							>
+								NPX (Universal)
+							</button>
+							<button
+								type="button"
+								onClick={() => setMcpMode("local")}
+								className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
+									mcpMode === "local"
+										? "bg-white dark:bg-gray-800 text-blue-600 dark:text-blue-400 shadow-xs"
+										: "text-gray-500 dark:text-gray-400 hover:text-gray-700"
+								}`}
+							>
+								Local Path (Node)
+							</button>
+						</div>
+
+						<button
+							type="button"
+							onClick={async () => {
+								const config =
+									mcpMode === "npx"
+										? {
+												mcpServers: {
+													"ai-bookmarks": {
+														command: "npx",
+														args: ["-y", "ai-bookmarks-mcp"],
+													},
+												},
+											}
+										: {
+												mcpServers: {
+													"ai-bookmarks": {
+														command: "node",
+														args: [
+															"I:/01-Master_Code/Apps/AI-Bookmark-Manager/mcp-server/dist/index.js",
+														],
+													},
+												},
+											};
+								await navigator.clipboard.writeText(
+									JSON.stringify(config, null, 2),
+								);
+								setMcpCopied(true);
+								setTimeout(() => setMcpCopied(false), 2500);
+							}}
+							className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer shadow-xs"
+						>
+							<Copy size={14} />
+							{mcpCopied ? "Config Copied!" : "Copy JSON Config"}
+						</button>
+					</div>
 				</div>
 
-				<div className="bg-gray-50 dark:bg-gray-900/50 p-3.5 rounded-xl border border-gray-150 dark:border-gray-800 text-xs font-mono text-gray-600 dark:text-gray-300">
-					<code>npx -y ai-bookmarks-mcp --sync</code>
-					<p className="text-[11px] font-sans text-gray-400 mt-2">
-						The MCP server reads your synchronized bookmark database without
-						requiring Chrome to stay open.
+				<div className="bg-gray-50 dark:bg-gray-900/60 p-4 rounded-xl border border-gray-200 dark:border-gray-700 text-xs font-mono text-gray-700 dark:text-gray-300 space-y-2">
+					<div className="flex items-center justify-between text-[11px] font-sans text-gray-500 dark:text-gray-400">
+						<span>
+							{mcpMode === "npx"
+								? "Universal zero-setup execution via npx:"
+								: "Local machine execution via direct Node.js path:"}
+						</span>
+						<span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+							✓ Auto-detects native Chrome Bookmarks on disk
+						</span>
+					</div>
+					<pre className="overflow-x-auto p-2 bg-white dark:bg-gray-950 rounded-lg border border-gray-200 dark:border-gray-800 text-[11px] leading-relaxed">
+						{mcpMode === "npx"
+							? JSON.stringify(
+									{
+										mcpServers: {
+											"ai-bookmarks": {
+												command: "npx",
+												args: ["-y", "ai-bookmarks-mcp"],
+											},
+										},
+									},
+									null,
+									2,
+								)
+							: JSON.stringify(
+									{
+										mcpServers: {
+											"ai-bookmarks": {
+												command: "node",
+												args: [
+													"I:/01-Master_Code/Apps/AI-Bookmark-Manager/mcp-server/dist/index.js",
+												],
+											},
+										},
+									},
+									null,
+									2,
+								)}
+					</pre>
+				</div>
+
+				<div className="p-3 bg-blue-50/50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-900/30 rounded-xl text-xs text-gray-600 dark:text-gray-400 space-y-1">
+					<p className="font-semibold text-blue-900 dark:text-blue-300">
+						💡 Where to paste this configuration:
 					</p>
+					<ul className="list-disc list-inside space-y-0.5 text-[11px]">
+						<li>
+							<strong>Google Antigravity:</strong> Add to your user or project
+							MCP settings (
+							<code className="bg-white dark:bg-gray-800 px-1 py-0.5 rounded border border-gray-200 dark:border-gray-700">
+								mcp_config.json
+							</code>
+							).
+						</li>
+						<li>
+							<strong>Claude Desktop:</strong> Paste inside{" "}
+							<code className="bg-white dark:bg-gray-800 px-1 py-0.5 rounded border border-gray-200 dark:border-gray-700">
+								%APPDATA%\Claude\claude_desktop_config.json
+							</code>
+							.
+						</li>
+						<li>
+							<strong>Cursor / Cline:</strong> Paste into your{" "}
+							<code className="bg-white dark:bg-gray-800 px-1 py-0.5 rounded border border-gray-200 dark:border-gray-700">
+								mcp.json
+							</code>{" "}
+							configuration.
+						</li>
+					</ul>
 				</div>
 			</div>
 
