@@ -2,6 +2,7 @@ import {
 	AlertCircle,
 	ArrowLeft,
 	Check,
+	Cpu,
 	ExternalLink,
 	Folder,
 	Globe,
@@ -9,6 +10,7 @@ import {
 	Moon,
 	RefreshCw,
 	Search,
+	Server,
 	Settings,
 	Sun,
 } from "lucide-react";
@@ -202,9 +204,10 @@ export function SimplePopupView() {
 		window.open(url, "_blank");
 	};
 
-	const handleOpenDashboard = () => {
+	const handleOpenDashboard = (tab?: string) => {
+		const targetUrl = tab ? `index.html?tab=${tab}` : "index.html";
 		if (typeof chrome !== "undefined" && chrome.tabs) {
-			chrome.tabs.create({ url: "index.html" });
+			chrome.tabs.create({ url: targetUrl });
 		} else {
 			setSettings((prev) => ({ ...prev, viewMode: "dashboard" }));
 		}
@@ -663,6 +666,31 @@ export function SimplePopupView() {
 							</div>
 						</div>
 
+						{/* EMBEDDINGS & MCP INTEGRATION SHORTCUT */}
+						<div className="p-3 bg-purple-50/60 dark:bg-purple-950/20 border border-purple-200 dark:border-purple-900/40 rounded-xl space-y-2">
+							<div className="flex items-center justify-between">
+								<span className="text-xs font-bold text-purple-900 dark:text-purple-300 flex items-center gap-1.5">
+									<Cpu size={14} className="text-purple-600" />
+									Vector Embeddings & MCP
+								</span>
+								<span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-purple-100 dark:bg-purple-900/50 text-purple-700 dark:text-purple-300">
+									v0.6.0
+								</span>
+							</div>
+							<p className="text-[11px] text-gray-600 dark:text-gray-400 leading-tight">
+								Local ONNX model download, semantic search ranking, and MCP
+								client config are available in the full dashboard settings.
+							</p>
+							<button
+								type="button"
+								onClick={() => handleOpenDashboard("settings")}
+								className="w-full py-1.5 px-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-xs"
+							>
+								<Server size={12} />
+								<span>Open MCP & Embeddings Settings ↗</span>
+							</button>
+						</div>
+
 						<div className="flex flex-col gap-2 pt-2">
 							<button
 								type="submit"
@@ -680,7 +708,7 @@ export function SimplePopupView() {
 
 							<button
 								type="button"
-								onClick={handleOpenDashboard}
+								onClick={() => handleOpenDashboard()}
 								className="w-full bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-350 font-bold py-2 rounded-xl text-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer"
 							>
 								<LayoutGrid size={14} />

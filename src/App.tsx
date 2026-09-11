@@ -19,7 +19,13 @@ const isActualExtensionPopup =
 		window.innerWidth < 500);
 
 function AppLayout() {
-	const [activeTab, setActiveTab] = useState("bookmarks");
+	const [activeTab, setActiveTab] = useState(() => {
+		if (typeof window !== "undefined") {
+			const paramTab = new URLSearchParams(window.location.search).get("tab");
+			if (paramTab) return paramTab;
+		}
+		return "bookmarks";
+	});
 
 	useEffect(() => {
 		if (isActualExtensionPopup) {

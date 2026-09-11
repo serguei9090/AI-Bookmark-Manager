@@ -65,8 +65,39 @@ export function reassembleChunks(
 	}
 }
 
+let cachedMetadataFolderId: string | null = null;
+export let isInternalSyncOperation = false;
+
+export function getCachedMetadataFolderId(): string | null {
+	return cachedMetadataFolderId;
+}
+
+export function invalidateMetadataFolderCache(): void {
+	cachedMetadataFolderId = null;
+}
+
 export async function getOrCreateMetadataFolder(): Promise<string | null> {
 	if (!hasChromeBookmarks()) return null;
+
+	if (cachedMetadataFolderId) {
+		const exists = await new Promise<boolean>((resolve) => {
+			try {
+				chrome.bookmarks.get(cachedMetadataFolderId as string, (results) => {
+					if (chrome.runtime.lastError || !results || results.length === 0) {
+						resolve(false);
+					} else {
+						resolve(true);
+					}
+				});
+			} catch {
+				resolve(false);
+			}
+		});
+		if (exists) {
+			return cachedMetadataFolderId;
+		}
+		cachedMetadataFolderId = null;
+	}
 
 	return new Promise((resolve) => {
 		try {
@@ -93,6 +124,7 @@ export async function getOrCreateMetadataFolder(): Promise<string | null> {
 				findFolder(tree[0]);
 
 				if (existingFolderId) {
+					cachedMetadataFolderId = existingFolderId;
 					resolve(existingFolderId);
 					return;
 				}
@@ -113,7 +145,9 @@ export async function getOrCreateMetadataFolder(): Promise<string | null> {
 						title: METADATA_FOLDER_NAME,
 					},
 					(newFolder) => {
-						resolve(newFolder ? newFolder.id : null);
+						const createdId = newFolder ? newFolder.id : null;
+						cachedMetadataFolderId = createdId;
+						resolve(createdId);
 					},
 				);
 			});
@@ -207,31 +241,38 @@ async function executeSaveToShadowFolder(
 
 	const rawChunks = chunkPayload(payload);
 
-	return new Promise((resolve) => {
-		chrome.bookmarks.getChildren(folderId, async (children) => {
-			const toRemove = (children || []).filter((c) =>
-				c.title?.startsWith(CHUNK_PREFIX),
-			);
+	isInternalSyncOperation = true;
+	try {
+		return await new Promise((resolve) => {
+			chrome.bookmarks.getChildren(folderId, async (children) => {
+				const toRemove = (children || []).filter((c) =>
+					c.title?.startsWith(CHUNK_PREFIX),
+				);
 
-			for (const child of toRemove) {
-				await new Promise<void>((res) => {
-					chrome.bookmarks.remove(child.id, () => res());
-				});
-			}
+				for (const child of toRemove) {
+					await new Promise<void>((res) => {
+						chrome.bookmarks.remove(child.id, () => res());
+					});
+				}
 
-			for (let i = 0; i < rawChunks.length; i++) {
-				const title = `${CHUNK_PREFIX}${i}_${rawChunks.length}:::${rawChunks[i]}`;
-				const url = `${DUMMY_URL_PREFIX}${i}`;
-				await new Promise<void>((res) => {
-					chrome.bookmarks.create({ parentId: folderId, title, url }, () =>
-						res(),
-					);
-				});
-			}
+				for (let i = 0; i < rawChunks.length; i++) {
+					const title = `${CHUNK_PREFIX}${i}_${rawChunks.length}:::${rawChunks[i]}`;
+					const url = `${DUMMY_URL_PREFIX}${i}`;
+					await new Promise<void>((res) => {
+						chrome.bookmarks.create({ parentId: folderId, title, url }, () =>
+							res(),
+						);
+					});
+				}
 
-			resolve(true);
+				resolve(true);
+			});
 		});
-	});
+	} finally {
+		setTimeout(() => {
+			isInternalSyncOperation = false;
+		}, 150);
+	}
 }
 
 export async function migrateLegacyMetadataIfNeeded(

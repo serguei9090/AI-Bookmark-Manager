@@ -13,6 +13,9 @@ import {
 import {
 	type BookmarkMetaItem,
 	type FolderMetaItem,
+	getCachedMetadataFolderId,
+	invalidateMetadataFolderCache,
+	isInternalSyncOperation,
 	loadFromShadowFolder,
 	METADATA_FOLDER_NAME,
 	migrateLegacyMetadataIfNeeded,
@@ -313,31 +316,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 	const loadData = useCallback(async () => {
 		if (isExtension) {
 			try {
-				// 1. Try loading synced metadata from shadow folder
-				let syncedPayload = await loadFromShadowFolder();
-				if (!syncedPayload) {
-					// 2. Automatically migrate if local storage has metadata
-					syncedPayload = await migrateLegacyMetadataIfNeeded(getStorageItem);
-				}
-
-				const legacyBookmarksMeta =
+				// 1. Instantly read local storage metadata cache (~1-2ms)
+				const localBookmarksMeta =
 					(await getStorageItem<Record<string, BookmarkMetaItem>>(
 						"bm_metadata_bookmarks",
 					)) || {};
-				const legacyFoldersMeta =
+				const localFoldersMeta =
 					(await getStorageItem<Record<string, FolderMetaItem>>(
 						"bm_metadata_folders",
 					)) || {};
 
-				const bookmarksMeta = {
-					...legacyBookmarksMeta,
-					...(syncedPayload?.bookmarks || {}),
-				};
-				const foldersMeta = {
-					...legacyFoldersMeta,
-					...(syncedPayload?.folders || {}),
-				};
-
+				// 2. Fetch and display Chrome bookmarks tree immediately (<50ms initial render!)
 				chrome.bookmarks.getTree((tree) => {
 					const foldersList: Folder[] = [];
 					const bookmarksList: Bookmark[] = [];
@@ -355,7 +344,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 								node.parentId === "0" || !node.parentId ? null : node.parentId;
 
 							if (isFolder) {
-								const meta = foldersMeta[node.id] || {};
+								const meta = localFoldersMeta[node.id] || {};
 								foldersList.push({
 									id: node.id,
 									parentId: parentIdMapped,
@@ -363,7 +352,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 									promptContext: meta.promptContext || "",
 								});
 							} else {
-								const meta = bookmarksMeta[node.id] || {};
+								const meta = localBookmarksMeta[node.id] || {};
 								bookmarksList.push({
 									id: node.id,
 									title: node.title,
@@ -405,6 +394,76 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 							setStorageItem("bm_blueprint_folders", initialAiFolders);
 						}
 					});
+				});
+
+				// 3. Background asynchronous sync from shadow folder (non-blocking: never freezes or delays popup opening)
+				(async () => {
+					let syncedPayload = await loadFromShadowFolder();
+					if (!syncedPayload) {
+						syncedPayload = await migrateLegacyMetadataIfNeeded(getStorageItem);
+					}
+
+					if (syncedPayload) {
+						const hasBookmarkSync =
+							Object.keys(syncedPayload.bookmarks).length > 0;
+						const hasFolderSync = Object.keys(syncedPayload.folders).length > 0;
+
+						if (hasBookmarkSync || hasFolderSync) {
+							const mergedBookmarks = {
+								...localBookmarksMeta,
+								...syncedPayload.bookmarks,
+							};
+							const mergedFolders = {
+								...localFoldersMeta,
+								...syncedPayload.folders,
+							};
+
+							// Cache directly to local storage to warm up next startup without re-triggering shadow save loop
+							if (chrome.storage?.local) {
+								await new Promise<void>((res) => {
+									chrome.storage.local.set(
+										{
+											bm_metadata_bookmarks: mergedBookmarks,
+											bm_metadata_folders: mergedFolders,
+										},
+										() => res(),
+									);
+								});
+							}
+
+							// Seamlessly update in-memory state with any synced enrichment
+							setBookmarks((prev) =>
+								prev.map((bm) => {
+									const meta = syncedPayload?.bookmarks[bm.id];
+									if (!meta) return bm;
+									return {
+										...bm,
+										tags: meta.tags ?? bm.tags,
+										summary: meta.summary ?? bm.summary,
+										manuallyAssigned:
+											meta.manuallyAssigned ?? bm.manuallyAssigned,
+										ignoredDead: meta.ignoredDead ?? bm.ignoredDead,
+										aiFailed: meta.aiFailed ?? bm.aiFailed,
+										aiError: meta.aiError ?? bm.aiError,
+										embedding: meta.embedding ?? bm.embedding,
+									};
+								}),
+							);
+
+							setFolders((prev) =>
+								prev.map((f) => {
+									const meta = syncedPayload?.folders[f.id];
+									if (!meta) return f;
+									return {
+										...f,
+										promptContext: meta.promptContext ?? f.promptContext,
+									};
+								}),
+							);
+						}
+					}
+				})().catch((err) => {
+					console.warn("[SyncStorage] Background shadow sync error:", err);
 				});
 			} catch (err) {
 				console.error("Error loading bookmarks from Chrome API", err);
@@ -1932,27 +1991,59 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 		loadData();
 
 		if (isExtension) {
-			const handleRemoved = () => {
-				if (!isReconcilingRef.current) loadData();
+			const handleRemoved = (
+				id: string,
+				removeInfo: { parentId: string; index: number },
+			) => {
+				if (isReconcilingRef.current || isInternalSyncOperation) return;
+				const metaFolderId = getCachedMetadataFolderId();
+				if (id === metaFolderId) {
+					invalidateMetadataFolderCache();
+					return;
+				}
+				if (metaFolderId && removeInfo.parentId === metaFolderId) {
+					return;
+				}
+				loadData();
 			};
-			const handleChanged = () => {
-				if (!isReconcilingRef.current) loadData();
+			const handleChanged = (id: string) => {
+				if (isReconcilingRef.current || isInternalSyncOperation) return;
+				const metaFolderId = getCachedMetadataFolderId();
+				if (id === metaFolderId) return;
+				loadData();
 			};
-			const handleMoved = () => {
-				if (!isReconcilingRef.current) loadData();
+			const handleMoved = (
+				id: string,
+				moveInfo: {
+					parentId: string;
+					index: number;
+					oldParentId: string;
+					oldIndex: number;
+				},
+			) => {
+				if (isReconcilingRef.current || isInternalSyncOperation) return;
+				const metaFolderId = getCachedMetadataFolderId();
+				if (
+					id === metaFolderId ||
+					(metaFolderId &&
+						(moveInfo.parentId === metaFolderId ||
+							moveInfo.oldParentId === metaFolderId))
+				) {
+					return;
+				}
+				loadData();
 			};
 			const handleStorageChanged = (
 				changes: Record<string, chrome.storage.StorageChange>,
 				areaName: string,
 			) => {
-				if (
-					areaName === "local" &&
-					(changes.bm_metadata_bookmarks ||
-						changes.bm_metadata_folders ||
-						changes.bm_settings ||
-						changes.bm_blueprint_folders)
-				) {
-					loadData();
+				if (areaName !== "local") return;
+				if (isInternalSyncOperation) return;
+
+				if (changes.bm_blueprint_folders && !isReconcilingRef.current) {
+					getStorageItem<Folder[]>("bm_blueprint_folders").then((saved) => {
+						if (saved) setAiFolders(saved);
+					});
 				}
 			};
 
