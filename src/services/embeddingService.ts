@@ -54,6 +54,33 @@ export async function geminiEmbed(
 	return data.embedding?.values || [];
 }
 
+export function localFastEmbed(text: string, dimensions = 128): number[] {
+	const vec = new Float32Array(dimensions);
+	const words = text.toLowerCase().match(/\b\w+\b/gu) || [];
+	if (words.length === 0) return Array.from(vec);
+
+	for (const word of words) {
+		let h = 0x811c9dc5;
+		for (let i = 0; i < word.length; i++) {
+			h ^= word.charCodeAt(i);
+			h = Math.imul(h, 0x01000193);
+		}
+		const idx = Math.abs(h) % dimensions;
+		vec[idx] += 1.0;
+	}
+
+	let sumSq = 0;
+	for (let i = 0; i < dimensions; i++) {
+		sumSq += vec[i] * vec[i];
+	}
+	const norm = Math.sqrt(sumSq) || 1;
+	const result: number[] = new Array(dimensions);
+	for (let i = 0; i < dimensions; i++) {
+		result[i] = vec[i] / norm;
+	}
+	return result;
+}
+
 export async function generateEmbedding(
 	text: string,
 	settings: Settings,
@@ -67,9 +94,22 @@ export async function generateEmbedding(
 			return await geminiEmbed(text.trim(), apiKey);
 		} catch (e) {
 			console.warn("[Embedding] Failed to generate Gemini embedding:", e);
-			return null;
+			// Fallback to local embedding on API error
+			return localFastEmbed(text.trim());
 		}
 	}
 
-	return null;
+	return localFastEmbed(text.trim());
+}
+
+export async function generateBookmarkEmbedding(
+	title: string,
+	url: string,
+	summary: string,
+	tags: string[],
+	settings: Settings,
+): Promise<number[] | null> {
+	const contextParts = [title, url, summary, tags.join(" ")].filter(Boolean);
+	const fullText = contextParts.join(" ");
+	return generateEmbedding(fullText, settings);
 }

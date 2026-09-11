@@ -10,8 +10,9 @@ import {
 	Sliders,
 	Sparkles,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { fetchModels, testConnection } from "../services/aiService";
+import { generateBookmarkEmbedding } from "../services/embeddingService";
 import { useAppContext } from "../store";
 import type { AIProvider, Settings } from "../types";
 import {
@@ -22,8 +23,14 @@ import {
 } from "../utils/debugLog";
 
 export function SettingsView() {
-	const { settings, setSettings, folders, bookmarks, triggerAutoOrganize } =
-		useAppContext();
+	const {
+		settings,
+		setSettings,
+		folders,
+		bookmarks,
+		triggerAutoOrganize,
+		updateBookmark,
+	} = useAppContext();
 	const [localSaving, setLocalSaving] = useState(false);
 	const [isFetching, setIsFetching] = useState(false);
 	const [fetchedModels, setFetchedModels] = useState<string[]>([]);
@@ -62,6 +69,58 @@ export function SettingsView() {
 			setIsCustom(!fetchedModels.includes(settings.model));
 		}
 	}, [fetchedModels, settings.model]);
+
+	const [isEmbeddingBatch, setIsEmbeddingBatch] = useState(false);
+	const [embeddingProgress, setEmbeddingProgress] = useState<{
+		current: number;
+		total: number;
+	} | null>(null);
+	const cancelEmbeddingRef = useRef(false);
+
+	const embeddedCount = useMemo(() => {
+		return bookmarks.filter((b) => b.embedding && b.embedding.length > 0)
+			.length;
+	}, [bookmarks]);
+	const totalBookmarks = bookmarks.length;
+	const embeddedPercent =
+		totalBookmarks > 0 ? Math.round((embeddedCount / totalBookmarks) * 100) : 0;
+
+	const handleBatchEmbed = async (onlyMissing = true) => {
+		const targets = onlyMissing
+			? bookmarks.filter((b) => !b.embedding || b.embedding.length === 0)
+			: bookmarks;
+
+		if (targets.length === 0) return;
+
+		setIsEmbeddingBatch(true);
+		cancelEmbeddingRef.current = false;
+		setEmbeddingProgress({ current: 0, total: targets.length });
+
+		let processed = 0;
+		for (const bm of targets) {
+			if (cancelEmbeddingRef.current) break;
+			try {
+				const vector = await generateBookmarkEmbedding(
+					bm.title,
+					bm.url,
+					bm.summary,
+					bm.tags,
+					settings,
+				);
+				if (vector) {
+					updateBookmark(bm.id, { embedding: vector });
+				}
+			} catch (e) {
+				console.warn("Failed embedding bookmark:", bm.id, e);
+			}
+			processed++;
+			setEmbeddingProgress({ current: processed, total: targets.length });
+			await new Promise((r) => setTimeout(r, 15));
+		}
+
+		setIsEmbeddingBatch(false);
+		setEmbeddingProgress(null);
+	};
 
 	const handleSave = () => {
 		setLocalSaving(true);
@@ -895,14 +954,16 @@ export function SettingsView() {
 							onClick={() =>
 								setSettings({
 									...settings,
-									semanticSearchEnabled: !settings.semanticSearchEnabled,
+									semanticSearchEnabled: !(
+										settings.semanticSearchEnabled ?? true
+									),
 								})
 							}
 							className={`w-11 h-6 rounded-full transition-colors flex items-center ${
 								(settings.semanticSearchEnabled ?? true)
 									? "bg-purple-600"
-									: "bg-gray-350"
-							} px-1`}
+									: "bg-gray-300 dark:bg-gray-700"
+							} px-1 cursor-pointer`}
 						>
 							<div
 								className={`w-4 h-4 rounded-full bg-white transition-transform ${
@@ -915,7 +976,23 @@ export function SettingsView() {
 					</div>
 				</div>
 
-				<div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+				{!(settings.semanticSearchEnabled ?? true) && (
+					<div className="p-3 bg-gray-50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-800 rounded-xl text-xs text-gray-500 dark:text-gray-400 flex items-center gap-2">
+						<Sliders size={14} className="text-gray-400 shrink-0" />
+						<span>
+							Semantic search is currently disabled. Bookmarks will be filtered
+							using standard keyword matching.
+						</span>
+					</div>
+				)}
+
+				<div
+					className={`grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 transition-opacity duration-200 ${
+						!(settings.semanticSearchEnabled ?? true)
+							? "opacity-40 grayscale pointer-events-none select-none"
+							: ""
+					}`}
+				>
 					{/* Gemini Provider Option */}
 					<button
 						type="button"
@@ -990,6 +1067,84 @@ export function SettingsView() {
 									: "Download (23MB)"}
 							</button>
 						</div>
+					</div>
+				</div>
+
+				{/* EMBEDDING INDEXING & PROGRESS STATUS */}
+				<div
+					className={`pt-3 border-t border-gray-100 dark:border-gray-700 space-y-3 transition-opacity duration-200 ${
+						!(settings.semanticSearchEnabled ?? true)
+							? "opacity-40 grayscale pointer-events-none select-none"
+							: ""
+					}`}
+				>
+					<div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+						<div>
+							<div className="flex items-center gap-2">
+								<span className="text-xs font-bold text-gray-800 dark:text-gray-200">
+									Indexed for Semantic Search:
+								</span>
+								<span className="text-xs font-mono font-semibold px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300">
+									{embeddedCount} / {totalBookmarks} ({embeddedPercent}%)
+								</span>
+							</div>
+							<p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">
+								{isEmbeddingBatch && embeddingProgress
+									? `Generating vectors: ${embeddingProgress.current} of ${embeddingProgress.total}...`
+									: embeddedCount === totalBookmarks && totalBookmarks > 0
+										? "✅ All bookmarks have semantic vectors cached for fast conceptual search."
+										: "Generate vectors so you can search concepts even when exact keywords don't match."}
+							</p>
+						</div>
+
+						<div className="flex items-center gap-2">
+							{isEmbeddingBatch ? (
+								<button
+									type="button"
+									onClick={() => {
+										cancelEmbeddingRef.current = true;
+									}}
+									className="px-3 py-1.5 bg-red-100 hover:bg-red-200 dark:bg-red-950/40 text-red-700 dark:text-red-300 text-xs font-semibold rounded-lg transition-all cursor-pointer"
+								>
+									Stop Indexing
+								</button>
+							) : (
+								<>
+									{embeddedCount < totalBookmarks && (
+										<button
+											type="button"
+											onClick={() => handleBatchEmbed(true)}
+											className="px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold rounded-lg transition-all active:scale-95 flex items-center gap-1.5 shadow-xs cursor-pointer"
+										>
+											<Sparkles size={13} />
+											<span>
+												Index Missing ({totalBookmarks - embeddedCount})
+											</span>
+										</button>
+									)}
+									<button
+										type="button"
+										onClick={() => handleBatchEmbed(false)}
+										className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 text-xs font-semibold rounded-lg transition-all cursor-pointer"
+									>
+										Re-index All
+									</button>
+								</>
+							)}
+						</div>
+					</div>
+
+					{/* Progress bar */}
+					<div className="w-full bg-gray-100 dark:bg-gray-900 rounded-full h-2 overflow-hidden border border-gray-200 dark:border-gray-800">
+						<div
+							className="bg-purple-600 h-2 transition-all duration-150"
+							style={{
+								width:
+									isEmbeddingBatch && embeddingProgress
+										? `${Math.round((embeddingProgress.current / embeddingProgress.total) * 100)}%`
+										: `${embeddedPercent}%`,
+							}}
+						/>
 					</div>
 				</div>
 			</div>
