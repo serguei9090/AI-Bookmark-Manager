@@ -14,6 +14,7 @@ import {
 	type BookmarkMetaItem,
 	type FolderMetaItem,
 	loadFromShadowFolder,
+	METADATA_FOLDER_NAME,
 	migrateLegacyMetadataIfNeeded,
 	saveToShadowFolder,
 } from "./services/syncStorage";
@@ -342,6 +343,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 					const bookmarksList: Bookmark[] = [];
 
 					const traverse = (node: chrome.bookmarks.BookmarkTreeNode) => {
+						// Filter out internal sync metadata folder so it never appears in the user UI
+						if (!node.url && node.title === METADATA_FOLDER_NAME) {
+							return;
+						}
+
 						const isRoot = node.id === "0" || !node.parentId;
 						if (!isRoot) {
 							const isFolder = !node.url;
@@ -370,6 +376,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 									ignoredDead: meta.ignoredDead || false,
 									aiFailed: meta.aiFailed || false,
 									aiError: meta.aiError || "",
+									embedding: meta.embedding,
 								});
 							}
 						}
@@ -664,7 +671,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 					updates.tags !== undefined ||
 					updates.summary !== undefined ||
 					updates.manuallyAssigned !== undefined ||
-					updates.ignoredDead !== undefined
+					updates.ignoredDead !== undefined ||
+					updates.embedding !== undefined
 				) {
 					const metadataPromise = getStorageItem("bm_metadata_bookmarks").then(
 						(currentMeta) => {
@@ -686,6 +694,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 									updates.ignoredDead !== undefined
 										? updates.ignoredDead
 										: meta[id]?.ignoredDead || false,
+								embedding:
+									updates.embedding !== undefined
+										? updates.embedding
+										: meta[id]?.embedding,
 							};
 							return setStorageItem("bm_metadata_bookmarks", meta);
 						},

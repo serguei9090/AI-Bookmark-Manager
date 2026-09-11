@@ -165,7 +165,33 @@ export async function loadFromShadowFolder(): Promise<SyncPayload | null> {
 	});
 }
 
+let pendingSaveTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingSaveResolve: ((val: boolean) => void) | null = null;
+
 export async function saveToShadowFolder(
+	bookmarksMeta: Record<string, BookmarkMetaItem>,
+	foldersMeta: Record<string, FolderMetaItem>,
+): Promise<boolean> {
+	if (pendingSaveTimer) {
+		clearTimeout(pendingSaveTimer);
+	}
+
+	return new Promise((resolve) => {
+		pendingSaveResolve = resolve;
+		pendingSaveTimer = setTimeout(async () => {
+			const success = await executeSaveToShadowFolder(
+				bookmarksMeta,
+				foldersMeta,
+			);
+			if (pendingSaveResolve) {
+				pendingSaveResolve(success);
+				pendingSaveResolve = null;
+			}
+		}, 800);
+	});
+}
+
+async function executeSaveToShadowFolder(
 	bookmarksMeta: Record<string, BookmarkMetaItem>,
 	foldersMeta: Record<string, FolderMetaItem>,
 ): Promise<boolean> {
