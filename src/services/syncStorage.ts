@@ -1,0 +1,248 @@
+/**
+ * SyncStorage Service
+ *
+ * Implements native cross-device synchronization for AI Bookmark Manager metadata
+ * (tags, summaries, promptContext, and status flags) using Google Chrome's built-in
+ * bookmark sync mechanism via a managed shadow folder: `.ai_bookmark_metadata`.
+ */
+
+export const METADATA_FOLDER_NAME = ".ai_bookmark_metadata";
+const CHUNK_PREFIX = "bm_meta_v1_";
+const DUMMY_URL_PREFIX = "https://ai-bookmark-manager.local/sync#";
+
+export type BookmarkMetaItem = {
+	tags?: string[];
+	summary?: string;
+	manuallyAssigned?: boolean;
+	ignoredDead?: boolean;
+	aiFailed?: boolean;
+	aiError?: string;
+	embedding?: number[];
+};
+
+export type FolderMetaItem = {
+	promptContext?: string;
+};
+
+export type SyncPayload = {
+	version: number;
+	updatedAt: number;
+	bookmarks: Record<string, BookmarkMetaItem>;
+	folders: Record<string, FolderMetaItem>;
+};
+
+export function hasChromeBookmarks(): boolean {
+	return (
+		typeof chrome !== "undefined" &&
+		typeof chrome.bookmarks !== "undefined" &&
+		typeof chrome.bookmarks.getTree === "function"
+	);
+}
+
+export function chunkPayload(
+	payload: SyncPayload,
+	maxChunkSize = 3800,
+): string[] {
+	const json = JSON.stringify(payload);
+	const chunks: string[] = [];
+	for (let i = 0; i < json.length; i += maxChunkSize) {
+		chunks.push(json.slice(i, i + maxChunkSize));
+	}
+	return chunks;
+}
+
+export function reassembleChunks(
+	chunks: Array<{ index: number; total: number; data: string }>,
+): SyncPayload | null {
+	if (chunks.length === 0) return null;
+	chunks.sort((a, b) => a.index - b.index);
+	const fullJson = chunks.map((c) => c.data).join("");
+	try {
+		return JSON.parse(fullJson) as SyncPayload;
+	} catch (err) {
+		console.error("[SyncStorage] Failed parsing reassembled chunks:", err);
+		return null;
+	}
+}
+
+export async function getOrCreateMetadataFolder(): Promise<string | null> {
+	if (!hasChromeBookmarks()) return null;
+
+	return new Promise((resolve) => {
+		try {
+			chrome.bookmarks.getTree((tree) => {
+				if (!tree || tree.length === 0) {
+					resolve(null);
+					return;
+				}
+
+				let targetParentId = "2";
+				let existingFolderId: string | null = null;
+				const findFolder = (node: chrome.bookmarks.BookmarkTreeNode) => {
+					if (!node.url && node.title === METADATA_FOLDER_NAME) {
+						existingFolderId = node.id;
+						return;
+					}
+					if (node.children) {
+						for (const child of node.children) {
+							findFolder(child);
+						}
+					}
+				};
+
+				findFolder(tree[0]);
+
+				if (existingFolderId) {
+					resolve(existingFolderId);
+					return;
+				}
+
+				const rootChildren = tree[0]?.children || [];
+				const otherBookmarksNode = rootChildren.find(
+					(c) => c.id === "2" || c.title.toLowerCase().includes("other"),
+				);
+				if (otherBookmarksNode) {
+					targetParentId = otherBookmarksNode.id;
+				} else if (rootChildren.length > 0) {
+					targetParentId = rootChildren[0].id;
+				}
+
+				chrome.bookmarks.create(
+					{
+						parentId: targetParentId,
+						title: METADATA_FOLDER_NAME,
+					},
+					(newFolder) => {
+						resolve(newFolder ? newFolder.id : null);
+					},
+				);
+			});
+		} catch (err) {
+			console.error(
+				"[SyncStorage] Failed finding/creating metadata folder:",
+				err,
+			);
+			resolve(null);
+		}
+	});
+}
+
+export async function loadFromShadowFolder(): Promise<SyncPayload | null> {
+	const folderId = await getOrCreateMetadataFolder();
+	if (!folderId) return null;
+
+	return new Promise((resolve) => {
+		chrome.bookmarks.getChildren(folderId, (children) => {
+			if (!children || children.length === 0) {
+				resolve(null);
+				return;
+			}
+
+			const chunkData: Array<{ index: number; total: number; data: string }> =
+				[];
+			for (const child of children) {
+				if (child.title?.startsWith(CHUNK_PREFIX)) {
+					try {
+						const headerEnd = child.title.indexOf(":::");
+						if (headerEnd !== -1) {
+							const header = child.title.slice(0, headerEnd);
+							const data = child.title.slice(headerEnd + 3);
+							const parts = header.replace(CHUNK_PREFIX, "").split("_");
+							const index = Number.parseInt(parts[0], 10);
+							const total = Number.parseInt(parts[1], 10);
+							if (!Number.isNaN(index) && !Number.isNaN(total)) {
+								chunkData.push({ index, total, data });
+							}
+						}
+					} catch (e) {
+						console.error("[SyncStorage] Failed reading chunk child:", e);
+					}
+				}
+			}
+
+			resolve(reassembleChunks(chunkData));
+		});
+	});
+}
+
+export async function saveToShadowFolder(
+	bookmarksMeta: Record<string, BookmarkMetaItem>,
+	foldersMeta: Record<string, FolderMetaItem>,
+): Promise<boolean> {
+	const folderId = await getOrCreateMetadataFolder();
+	if (!folderId) return false;
+
+	const payload: SyncPayload = {
+		version: 1,
+		updatedAt: Date.now(),
+		bookmarks: bookmarksMeta,
+		folders: foldersMeta,
+	};
+
+	const rawChunks = chunkPayload(payload);
+
+	return new Promise((resolve) => {
+		chrome.bookmarks.getChildren(folderId, async (children) => {
+			const toRemove = (children || []).filter((c) =>
+				c.title?.startsWith(CHUNK_PREFIX),
+			);
+
+			for (const child of toRemove) {
+				await new Promise<void>((res) => {
+					chrome.bookmarks.remove(child.id, () => res());
+				});
+			}
+
+			for (let i = 0; i < rawChunks.length; i++) {
+				const title = `${CHUNK_PREFIX}${i}_${rawChunks.length}:::${rawChunks[i]}`;
+				const url = `${DUMMY_URL_PREFIX}${i}`;
+				await new Promise<void>((res) => {
+					chrome.bookmarks.create({ parentId: folderId, title, url }, () =>
+						res(),
+					);
+				});
+			}
+
+			resolve(true);
+		});
+	});
+}
+
+export async function migrateLegacyMetadataIfNeeded(
+	getLegacyItem: (key: string) => Promise<unknown>,
+): Promise<SyncPayload | null> {
+	const existingSync = await loadFromShadowFolder();
+	if (existingSync && Object.keys(existingSync.bookmarks).length > 0) {
+		return existingSync;
+	}
+
+	const legacyBms =
+		((await getLegacyItem("bm_metadata_bookmarks")) as Record<
+			string,
+			BookmarkMetaItem
+		>) || {};
+	const legacyFolders =
+		((await getLegacyItem("bm_metadata_folders")) as Record<
+			string,
+			FolderMetaItem
+		>) || {};
+
+	if (
+		Object.keys(legacyBms).length === 0 &&
+		Object.keys(legacyFolders).length === 0
+	) {
+		return null;
+	}
+
+	console.log(
+		"[SyncStorage] Migrating legacy metadata to Chrome shadow sync folder...",
+	);
+	await saveToShadowFolder(legacyBms, legacyFolders);
+
+	return {
+		version: 1,
+		updatedAt: Date.now(),
+		bookmarks: legacyBms,
+		folders: legacyFolders,
+	};
+}

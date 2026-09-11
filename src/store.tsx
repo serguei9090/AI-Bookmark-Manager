@@ -10,6 +10,13 @@ import {
 	summarizeBookmark,
 	withRetry,
 } from "./services/aiService";
+import {
+	type BookmarkMetaItem,
+	type FolderMetaItem,
+	loadFromShadowFolder,
+	migrateLegacyMetadataIfNeeded,
+	saveToShadowFolder,
+} from "./services/syncStorage";
 import type {
 	Bookmark,
 	Folder,
@@ -118,11 +125,36 @@ const getStorageItem = async <T = unknown>(key: string): Promise<T | null> => {
 
 const setStorageItem = async (key: string, value: unknown): Promise<void> => {
 	if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local) {
-		return new Promise((resolve) => {
+		await new Promise<void>((resolve) => {
 			chrome.storage.local.set({ [key]: value }, () => {
 				resolve();
 			});
 		});
+
+		// Cross-device sync: If writing bookmark/folder metadata, update the shadow folder
+		if (key === "bm_metadata_bookmarks" || key === "bm_metadata_folders") {
+			try {
+				const bmsMeta =
+					key === "bm_metadata_bookmarks"
+						? (value as Record<string, BookmarkMetaItem>)
+						: (await getStorageItem<Record<string, BookmarkMetaItem>>(
+								"bm_metadata_bookmarks",
+							)) || {};
+				const folsMeta =
+					key === "bm_metadata_folders"
+						? (value as Record<string, FolderMetaItem>)
+						: (await getStorageItem<Record<string, FolderMetaItem>>(
+								"bm_metadata_folders",
+							)) || {};
+
+				saveToShadowFolder(bmsMeta, folsMeta).catch((err) => {
+					console.warn("[SyncStorage] Background shadow save error:", err);
+				});
+			} catch (e) {
+				console.warn("[SyncStorage] Failed syncing to shadow folder:", e);
+			}
+		}
+		return;
 	}
 	localStorage.setItem(key, JSON.stringify(value));
 };
@@ -277,9 +309,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 	const loadData = useCallback(async () => {
 		if (isExtension) {
 			try {
-				const bookmarksMeta =
-					(await getStorageItem("bm_metadata_bookmarks")) || {};
-				const foldersMeta = (await getStorageItem("bm_metadata_folders")) || {};
+				// 1. Try loading synced metadata from shadow folder
+				let syncedPayload = await loadFromShadowFolder();
+				if (!syncedPayload) {
+					// 2. Automatically migrate if local storage has metadata
+					syncedPayload = await migrateLegacyMetadataIfNeeded(getStorageItem);
+				}
+
+				const legacyBookmarksMeta =
+					(await getStorageItem<Record<string, BookmarkMetaItem>>(
+						"bm_metadata_bookmarks",
+					)) || {};
+				const legacyFoldersMeta =
+					(await getStorageItem<Record<string, FolderMetaItem>>(
+						"bm_metadata_folders",
+					)) || {};
+
+				const bookmarksMeta = {
+					...legacyBookmarksMeta,
+					...(syncedPayload?.bookmarks || {}),
+				};
+				const foldersMeta = {
+					...legacyFoldersMeta,
+					...(syncedPayload?.folders || {}),
+				};
 
 				chrome.bookmarks.getTree((tree) => {
 					const foldersList: Folder[] = [];
