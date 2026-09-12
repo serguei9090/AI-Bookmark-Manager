@@ -2,8 +2,9 @@
  * Embedding Service
  *
  * Provides vector embeddings using either:
- * 1. Google Gemini `embedContent` (`text-embedding-004`)
- * 2. Local ONNX model (`all-MiniLM-L6-v2`) via web wasm/pipeline
+ * 1. Google Gemini `embedContent` (`text-embedding-004`, 768-dim, cloud)
+ * 2. Local ONNX model (`Xenova/all-MiniLM-L6-v2`, 384-dim) via transformers.js,
+ *    running fully offline in-browser through onnxruntime-web/wasm.
  */
 
 import type { Settings } from "../types";
@@ -54,52 +55,91 @@ export async function geminiEmbed(
 	return data.embedding?.values || [];
 }
 
-export function localFastEmbed(text: string, dimensions = 128): number[] {
-	const vec = new Float32Array(dimensions);
-	const words = text.toLowerCase().match(/\b\w+\b/gu) || [];
-	if (words.length === 0) return Array.from(vec);
+export const LOCAL_MODEL_ID = "Xenova/all-MiniLM-L6-v2";
+export const LOCAL_MODEL_DIMENSIONS = 384;
 
-	for (const word of words) {
-		let h = 0x811c9dc5;
-		for (let i = 0; i < word.length; i++) {
-			h ^= word.charCodeAt(i);
-			h = Math.imul(h, 0x01000193);
-		}
-		const idx = Math.abs(h) % dimensions;
-		vec[idx] += 1.0;
-	}
+export type ModelLoadProgress = {
+	status: string;
+	file?: string;
+	progress?: number;
+	loaded?: number;
+	total?: number;
+};
 
-	let sumSq = 0;
-	for (let i = 0; i < dimensions; i++) {
-		sumSq += vec[i] * vec[i];
+type FeatureExtractor = (
+	text: string,
+	options: { pooling: "mean"; normalize: boolean },
+) => Promise<{ data: Float32Array | number[] }>;
+
+let extractorPromise: Promise<FeatureExtractor> | null = null;
+
+/**
+ * Lazily loads (and caches, via the browser's Cache Storage) the local
+ * feature-extraction pipeline. Only actually downloads model weights the
+ * first time it runs in a given browser profile — subsequent calls reuse
+ * the in-memory singleton or the on-disk cache.
+ */
+export function getLocalModelExtractor(
+	onProgress?: (info: ModelLoadProgress) => void,
+): Promise<FeatureExtractor> {
+	if (!extractorPromise) {
+		extractorPromise = import("@huggingface/transformers").then(
+			async ({ pipeline, env }) => {
+				// We only ever fetch the (public, non-executable) model weights from
+				// the HF hub, never resolve models from the local filesystem.
+				env.allowLocalModels = false;
+				const extractor = await pipeline("feature-extraction", LOCAL_MODEL_ID, {
+					progress_callback: onProgress,
+				});
+				return extractor as unknown as FeatureExtractor;
+			},
+		);
 	}
-	const norm = Math.sqrt(sumSq) || 1;
-	const result: number[] = new Array(dimensions);
-	for (let i = 0; i < dimensions; i++) {
-		result[i] = vec[i] / norm;
-	}
-	return result;
+	return extractorPromise;
 }
 
+async function localOnnxEmbed(text: string): Promise<number[]> {
+	const extractor = await getLocalModelExtractor();
+	const output = await extractor(text, { pooling: "mean", normalize: true });
+	return Array.from(output.data);
+}
+
+/**
+ * Generates an embedding using whichever provider is active in settings.
+ * Returns null (rather than a fabricated vector) whenever a real embedding
+ * can't be produced, so callers fall back to plain keyword search instead of
+ * scoring against meaningless data.
+ */
 export async function generateEmbedding(
 	text: string,
 	settings: Settings,
 ): Promise<number[] | null> {
 	if (!text || text.trim().length === 0) return null;
+	const trimmed = text.trim();
 
-	const apiKey = settings.geminiApiKey || settings.apiKey;
-
-	if (settings.embeddingProvider === "gemini" && apiKey) {
+	if (settings.embeddingProvider === "local") {
+		// Gate on the explicit download step so a debounced search keystroke
+		// never silently kicks off a ~23MB model fetch in the background.
+		if (!settings.localModelDownloaded) return null;
 		try {
-			return await geminiEmbed(text.trim(), apiKey);
+			return await localOnnxEmbed(trimmed);
 		} catch (e) {
-			console.warn("[Embedding] Failed to generate Gemini embedding:", e);
-			// Fallback to local embedding on API error
-			return localFastEmbed(text.trim());
+			console.warn("[Embedding] Local ONNX inference failed:", e);
+			return null;
 		}
 	}
 
-	return localFastEmbed(text.trim());
+	const apiKey = settings.geminiApiKey || settings.apiKey;
+	if (apiKey) {
+		try {
+			return await geminiEmbed(trimmed, apiKey);
+		} catch (e) {
+			console.warn("[Embedding] Failed to generate Gemini embedding:", e);
+			return null;
+		}
+	}
+
+	return null;
 }
 
 export async function generateBookmarkEmbedding(

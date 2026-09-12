@@ -12,7 +12,11 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { fetchModels, testConnection } from "../services/aiService";
-import { generateBookmarkEmbedding } from "../services/embeddingService";
+import {
+	generateBookmarkEmbedding,
+	getLocalModelExtractor,
+	type ModelLoadProgress,
+} from "../services/embeddingService";
 import { useAppContext } from "../store";
 import type { AIProvider, Settings } from "../types";
 import {
@@ -30,6 +34,7 @@ export function SettingsView() {
 		bookmarks,
 		triggerAutoOrganize,
 		updateBookmark,
+		addToast,
 	} = useAppContext();
 	const [localSaving, setLocalSaving] = useState(false);
 	const [isFetching, setIsFetching] = useState(false);
@@ -120,6 +125,47 @@ export function SettingsView() {
 
 		setIsEmbeddingBatch(false);
 		setEmbeddingProgress(null);
+	};
+
+	const handleDownloadLocalModel = async () => {
+		setIsDownloadingModel(true);
+		setDownloadProgress(0);
+		// Aggregate per-file byte progress into one overall percentage — the
+		// model ships as several files (config, tokenizer, weights) that
+		// download/report concurrently.
+		const fileBytes = new Map<string, { loaded: number; total: number }>();
+		try {
+			await getLocalModelExtractor((info: ModelLoadProgress) => {
+				if (
+					info.status === "progress" &&
+					info.file &&
+					typeof info.loaded === "number" &&
+					typeof info.total === "number" &&
+					info.total > 0
+				) {
+					fileBytes.set(info.file, { loaded: info.loaded, total: info.total });
+					let loadedSum = 0;
+					let totalSum = 0;
+					for (const f of fileBytes.values()) {
+						loadedSum += f.loaded;
+						totalSum += f.total;
+					}
+					setDownloadProgress(
+						totalSum > 0 ? Math.round((loadedSum / totalSum) * 100) : 0,
+					);
+				}
+			});
+			setDownloadProgress(100);
+			setSettings((prev) => ({ ...prev, localModelDownloaded: true }));
+		} catch (e) {
+			console.error("Failed to download local embedding model:", e);
+			addToast(
+				`Failed to download local model: ${e instanceof Error ? e.message : String(e)}`,
+				"error",
+			);
+		} finally {
+			setIsDownloadingModel(false);
+		}
 	};
 
 	const handleSave = () => {
@@ -1366,30 +1412,15 @@ export function SettingsView() {
 							<button
 								type="button"
 								disabled={isDownloadingModel}
-								onClick={() => {
-									setIsDownloadingModel(true);
-									setDownloadProgress(10);
-									const interval = setInterval(() => {
-										setDownloadProgress((prev) => {
-											if (prev >= 100) {
-												clearInterval(interval);
-												setIsDownloadingModel(false);
-												setSettings({
-													...settings,
-													localModelDownloaded: true,
-												});
-												return 100;
-											}
-											return prev + 30;
-										});
-									}, 300);
-								}}
-								className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold rounded-xl transition-all active:scale-95 flex items-center gap-1.5 cursor-pointer shadow-sm"
+								onClick={handleDownloadLocalModel}
+								className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold rounded-xl transition-all active:scale-95 flex items-center gap-1.5 cursor-pointer shadow-sm disabled:opacity-60"
 							>
 								<Download size={14} />
-								{settings.localModelDownloaded
-									? "Re-verify Model"
-									: "Start Download"}
+								{isDownloadingModel
+									? "Downloading..."
+									: settings.localModelDownloaded
+										? "Re-verify Model"
+										: "Start Download"}
 							</button>
 						</div>
 					</div>

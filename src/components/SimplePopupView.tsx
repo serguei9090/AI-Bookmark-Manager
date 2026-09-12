@@ -14,8 +14,12 @@ import {
 	Settings,
 	Sun,
 } from "lucide-react";
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { fetchModels, testConnection } from "../services/aiService";
+import {
+	cosineSimilarity,
+	generateEmbedding,
+} from "../services/embeddingService";
 import { useAppContext } from "../store";
 import type { AIProvider, Settings as SettingsType } from "../types";
 import { getFaviconUrl, parseDomainName } from "../utils/urlUtils";
@@ -24,6 +28,28 @@ export function SimplePopupView() {
 	const { bookmarks, folders, settings, setSettings, triggerAutoOrganize } =
 		useAppContext();
 	const [searchQuery, setSearchQuery] = useState("");
+	const semanticMode = settings.semanticSearchEnabled ?? true;
+	const [queryEmbedding, setQueryEmbedding] = useState<number[] | null>(null);
+
+	// Mirrors BookmarksView's debounced query embedding so the popup's search
+	// box respects the same semantic-search toggle as the full dashboard.
+	useEffect(() => {
+		if (!semanticMode || !searchQuery.trim()) {
+			setQueryEmbedding(null);
+			return;
+		}
+
+		const timer = setTimeout(async () => {
+			try {
+				const emb = await generateEmbedding(searchQuery.trim(), settings);
+				setQueryEmbedding(emb);
+			} catch (e) {
+				console.warn("[SimplePopupView] Failed embedding search query:", e);
+			}
+		}, 400);
+
+		return () => clearTimeout(timer);
+	}, [searchQuery, semanticMode, settings]);
 	const [showSettings, setShowSettings] = useState(false);
 	const [localProvider, setLocalProvider] = useState<AIProvider>("gemini");
 	const [localUrl, setLocalUrl] = useState("");
@@ -180,14 +206,37 @@ export function SimplePopupView() {
 				.sort((a, b) => b.dateAdded - a.dateAdded)
 				.slice(0, 6);
 		}
-		return bookmarks.filter(
-			(b) =>
-				b.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-				b.url.toLowerCase().includes(searchQuery.toLowerCase()) ||
-				b.summary.toLowerCase().includes(searchQuery.toLowerCase()) ||
-				b.tags.some((t) => t.toLowerCase().includes(searchQuery.toLowerCase())),
-		);
-	}, [bookmarks, searchQuery]);
+
+		const queryLower = searchQuery.toLowerCase();
+		const keywordMatch = (b: (typeof bookmarks)[number]) =>
+			b.title.toLowerCase().includes(queryLower) ||
+			b.url.toLowerCase().includes(queryLower) ||
+			b.summary.toLowerCase().includes(queryLower) ||
+			b.tags.some((t) => t.toLowerCase().includes(queryLower));
+
+		if (semanticMode && queryEmbedding && queryEmbedding.length > 0) {
+			const scored = bookmarks.map((b) => {
+				const keywordScore = keywordMatch(b) ? 0.5 : 0;
+				let vectorScore = 0;
+				if (b.embedding && b.embedding.length === queryEmbedding.length) {
+					vectorScore = Math.max(
+						0,
+						cosineSimilarity(queryEmbedding, b.embedding),
+					);
+				}
+				return { bookmark: b, score: Math.max(keywordScore, vectorScore) };
+			});
+
+			return scored
+				.filter((item) => item.score > 0.15)
+				.sort((a, b) => b.score - a.score)
+				.map((item) => item.bookmark);
+		}
+
+		// Fallback to plain keyword match: semantic mode off, or the query
+		// embedding isn't ready yet (still debouncing, no provider configured).
+		return bookmarks.filter(keywordMatch);
+	}, [bookmarks, searchQuery, semanticMode, queryEmbedding]);
 
 	const actualFailedCount = useMemo(() => {
 		return bookmarks.filter((b) => b.aiFailed).length;

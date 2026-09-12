@@ -24,11 +24,23 @@ export type FolderMetaItem = {
 	promptContext?: string;
 };
 
+/**
+ * The subset of Settings that affects how search should behave, mirrored
+ * into the shadow folder so external readers (the MCP server) can honor the
+ * same semantic-search on/off state the extension UI shows, without ever
+ * syncing secrets like API keys through the Chrome-synced bookmark tree.
+ */
+export type SearchSettingsMeta = {
+	semanticSearchEnabled?: boolean;
+	embeddingProvider?: "gemini" | "local";
+};
+
 export type SyncPayload = {
 	version: number;
 	updatedAt: number;
 	bookmarks: Record<string, BookmarkMetaItem>;
 	folders: Record<string, FolderMetaItem>;
+	searchSettings?: SearchSettingsMeta;
 };
 
 export function hasChromeBookmarks(): boolean {
@@ -205,6 +217,7 @@ let pendingSaveResolve: ((val: boolean) => void) | null = null;
 export async function saveToShadowFolder(
 	bookmarksMeta: Record<string, BookmarkMetaItem>,
 	foldersMeta: Record<string, FolderMetaItem>,
+	searchSettings?: SearchSettingsMeta,
 ): Promise<boolean> {
 	if (pendingSaveTimer) {
 		clearTimeout(pendingSaveTimer);
@@ -216,6 +229,7 @@ export async function saveToShadowFolder(
 			const success = await executeSaveToShadowFolder(
 				bookmarksMeta,
 				foldersMeta,
+				searchSettings,
 			);
 			if (pendingSaveResolve) {
 				pendingSaveResolve(success);
@@ -228,6 +242,7 @@ export async function saveToShadowFolder(
 async function executeSaveToShadowFolder(
 	bookmarksMeta: Record<string, BookmarkMetaItem>,
 	foldersMeta: Record<string, FolderMetaItem>,
+	searchSettings?: SearchSettingsMeta,
 ): Promise<boolean> {
 	const folderId = await getOrCreateMetadataFolder();
 	if (!folderId) return false;
@@ -237,6 +252,7 @@ async function executeSaveToShadowFolder(
 		updatedAt: Date.now(),
 		bookmarks: bookmarksMeta,
 		folders: foldersMeta,
+		searchSettings,
 	};
 
 	const rawChunks = chunkPayload(payload);

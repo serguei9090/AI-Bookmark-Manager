@@ -19,6 +19,7 @@ import {
 	loadFromShadowFolder,
 	METADATA_FOLDER_NAME,
 	migrateLegacyMetadataIfNeeded,
+	type SearchSettingsMeta,
 	saveToShadowFolder,
 } from "./services/syncStorage";
 import type {
@@ -138,8 +139,14 @@ const setStorageItem = async (key: string, value: unknown): Promise<void> => {
 			});
 		});
 
-		// Cross-device sync: If writing bookmark/folder metadata, update the shadow folder
-		if (key === "bm_metadata_bookmarks" || key === "bm_metadata_folders") {
+		// Cross-device sync: bookmark/folder metadata AND the semantic-search
+		// toggle+provider (never API keys) get mirrored into the shadow folder
+		// so the MCP server can honor the same on/off state as the extension UI.
+		if (
+			key === "bm_metadata_bookmarks" ||
+			key === "bm_metadata_folders" ||
+			key === "bm_settings"
+		) {
 			try {
 				const bmsMeta =
 					key === "bm_metadata_bookmarks"
@@ -153,8 +160,16 @@ const setStorageItem = async (key: string, value: unknown): Promise<void> => {
 						: (await getStorageItem<Record<string, FolderMetaItem>>(
 								"bm_metadata_folders",
 							)) || {};
+				const settingsSource =
+					key === "bm_settings"
+						? (value as Partial<Settings>)
+						: (await getStorageItem<Partial<Settings>>("bm_settings")) || {};
+				const searchSettings: SearchSettingsMeta = {
+					semanticSearchEnabled: settingsSource.semanticSearchEnabled,
+					embeddingProvider: settingsSource.embeddingProvider,
+				};
 
-				saveToShadowFolder(bmsMeta, folsMeta).catch((err) => {
+				saveToShadowFolder(bmsMeta, folsMeta, searchSettings).catch((err) => {
 					console.warn("[SyncStorage] Background shadow save error:", err);
 				});
 			} catch (e) {
