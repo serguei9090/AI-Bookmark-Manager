@@ -20,3 +20,5 @@ ai-bookmark-manager-*.zip
 CHROMEWEBSTORE.md
 PUBLISHING_GUIDE.md
 scratch/
+/demo/.raw_video/
+/demo/.ephemeral/

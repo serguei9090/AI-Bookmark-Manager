@@ -1,81 +1,153 @@
-# AI Bookmark Manager & Chrome Extension Sandbox
+# AI Bookmark Manager & Chrome Extension
 
-## This is a personal learning project created for educational purposes and to explore different code concepts with ai concepts.
+[![Version](https://img.shields.io/badge/version-0.6.5-blue.svg)](package.json)
+[![Manifest V3](https://img.shields.io/badge/Chrome-Manifest_V3-success.svg)](dist/manifest.json)
+[![MCP Server](https://img.shields.io/badge/MCP-ai--bookmarks--mcp-purple.svg)](https://www.npmjs.com/package/ai-bookmarks-mcp)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-* **Status:** Personal sandbox / Portfolio piece.
-* **License:** This project is open-source and available for public educational use under the MIT License.
-* **Purpose:** Academic research and technical skill development.
-
-An AI-powered bookmark manager acting as an interactive Chrome extension simulator. Features semantic categorization, auto-tagging, summary generation, dark mode, duplicate detection, and a persistent 10-state undo/revert database history.
-
----
-
-## ✨ Features
-
-- **Double Workspace Display**: Seamlessly toggle between a full Web Dashboard layout and an interactive Chrome Extension Popup simulator.
-- **Semantic Auto-Sorting**: Organizes bookmarks into subfolders based on folder prompts and titles using Large Language Models.
-- **De-Duplication**: Quickly audits bookmark paths to find exact duplicates and cleans up index databases safely.
-- **Persistent Change Logs**: Saves a rolling log of the last 10 changes in `localStorage`, letting you revert to any state with one click.
-- **Chrome Extension Compilation**: Build and package the extension with Manifest V3 for browser deployment instantly.
+An intelligent, local-first Chrome Extension and workspace that automatically categorizes, tags, and summarizes bookmarks using your own AI models (Gemini, OpenAI, Ollama, LM Studio) — with zero third-party cloud lock-in, native Chrome cross-device sync, and a built-in Model Context Protocol (MCP) server for Claude Desktop, Cursor, and Antigravity.
 
 ---
 
-## 🗺️ Roadmap
+## 🎬 Demo Walkthrough
 
-- [x] **Cross-Device Metadata Sync**: Sync AI tags, summaries, and folder prompts natively across computers using Chrome's account sync via managed metadata folders.
-- [x] **Data Migration Engine**: Auto-migrate existing `chrome.storage.local` data without loss or duplication.
-- [x] **Local Export for MCP**: Continuous export/sync to a local JSON/SQLite file for offline AI access.
-- [x] **Vector Embedding Engine**: Dual-engine semantic vectors via Cloud (Gemini `text-embedding-004`) or Local ONNX (`all-MiniLM-L6-v2`) with in-app model download manager.
-- [x] **In-App Semantic Search**: Instant conceptual vector similarity search across thousands of bookmarks without remembering names or exact tags.
-- [x] **Model Context Protocol (MCP) Server**: Expose bookmark search, tag filters, and content retrieval to AI assistants (Claude Desktop, Cursor, Antigravity) with one-click configuration export.
+![AI Bookmark Manager Demo](https://raw.githubusercontent.com/serguei9090/AI-Bookmark-Manager/main/docs/assets/demo.gif)
+
+> 📹 **High-Definition Video**: [Download or view the full-resolution demo MP4](https://raw.githubusercontent.com/serguei9090/AI-Bookmark-Manager/main/docs/assets/demo.mp4).
 
 ---
 
-## 🛠 Run Locally
+## 📸 Interface Preview
 
-### Prerequisites
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/assets/screenshot-01-dashboard.png" alt="Library Dashboard" width="100%" />
+      <br />
+      <b>Full Bookmark Workspace</b> (Search, filters, bulk actions)
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/assets/screenshot-02-search.png" alt="Multi-Term Search" width="100%" />
+      <br />
+      <b>Multi-Term Search</b> (Title, URL, AI summary & tags)
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/assets/screenshot-03-organize.png" alt="Reorganize Workspace" width="100%" />
+      <br />
+      <b>Reorganize Workspace</b> (Live Chrome folder tree, empty folder pruner)
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/assets/screenshot-04-categories.png" alt="AI Blueprint Categories" width="100%" />
+      <br />
+      <b>AI Categories Blueprint</b> (Custom category prompts & rules)
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/assets/screenshot-05-tools.png" alt="Maintenance Tools" width="100%" />
+      <br />
+      <b>Maintenance Tools</b> (Link health checker & duplicate cleaner)
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/assets/screenshot-06-settings-mcp.png" alt="Settings & MCP Integration" width="100%" />
+      <br />
+      <b>Settings & MCP Server</b> (Model selection & 1-click MCP setup)
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <img src="docs/assets/screenshot-07-popup.png" alt="Extension Popup" width="55%" />
+      <br />
+      <b>Compact Chrome Popup View</b> (Quick access & parameters)
+    </td>
+  </tr>
+</table>
 
-Make sure you have [Node.js](https://nodejs.org) installed on your system.
+---
+
+## ✨ Core Highlights
+
+- **Automatic Background Organization**: Simply star any bookmark into the `ToSort` folder. The background service worker automatically analyzes the page, generates concise tags, writes a contextual summary, and moves it to the best-matching category folder.
+- **Native Cross-Device Chrome Sync**: Uses Google Chrome's built-in account sync via a managed `.ai_bookmark_metadata` shadow folder. Your tags, summaries, and folder prompt contexts sync seamlessly across all your computers with zero external server costs or subscription fees.
+- **Model Context Protocol (MCP) Server**: Connect your bookmarks library directly to **Claude Desktop**, **Cursor**, **Antigravity**, or **Cline** with zero configuration via `npx -y ai-bookmarks-mcp`. AI coding assistants can query, search, and reference your bookmarks offline directly from disk.
+- **Private & Local-First (BYO Keys / Local LLMs)**: Full support for local models via **Ollama** and **LM Studio**, or your own API keys for **Google Gemini** and **OpenAI**. Your bookmark data is never harvested or sold.
+- **Automated Health & Deduplication Tools**: Background link health engine automatically identifies dead/broken URLs (status 404, 403, 500, timeouts) and redundant duplicate bookmarks.
+- **Zero Vendor Lock-In**: Because everything maps directly to real Chrome bookmarks and folders, your library remains 100% accessible even if the extension is uninstalled.
+
+---
+
+## 🔌 Model Context Protocol (MCP) Setup
+
+You can let AI assistants like **Claude Desktop**, **Cursor**, or **Google Antigravity** search and inspect your bookmarks.
+
+Add this snippet to your assistant's MCP configuration (e.g. `mcp.json`, `claude_desktop_config.json`, or `.agents/mcp_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "ai-bookmarks": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "ai-bookmarks-mcp"
+      ]
+    }
+  }
+}
+```
+
+*The MCP server automatically detects your Chrome, Edge, or Brave bookmark databases on Windows, macOS, and Linux without requiring Chrome to be running.*
+
+---
+
+## 🛠 Quickstart & Local Setup
 
 ### 1. Install Dependencies
 
 ```bash
-npm install
+bun install
+# or: npm install
 ```
 
-### 2. Configure AI Environment (Optional)
-
-Create a `.env.local` file in the root directory and add your Gemini API Key:
-
-```env
-GEMINI_API_KEY="YOUR_GEMINI_API_KEY"
-```
-
-### 3. Run Development Server
+### 2. Run Local Development Server
 
 ```bash
-npm run dev
+bun run dev
+# or: npm run dev
 ```
 
-The application will run locally, letting you test the simulated extension popup and sandbox dashboard immediately.
+Open `http://localhost:5173` to test the full dashboard and simulated extension popup.
+
+### 3. Re-record Demo Media (Automated)
+
+You can re-generate all screenshots, MP4 recording, and optimized GIF at any time:
+
+```bash
+bun run demo
+```
 
 ---
 
-## 📦 Compile Chrome Extension
+## 📦 Build & Load Extension in Chrome
 
-To compile the React + Vite application into a Manifest V3 compliant Chrome Extension:
+To compile the Manifest V3 Chrome Extension package:
 
 ```bash
-npm run build:extension
+bun run build:extension
+# or: npm run build:extension
 ```
 
-This command runs Vite's build compiler and outputs a ready-to-load package inside the `dist/` folder, including a custom generated `manifest.json`.
+### Load in Chrome:
 
-### How to Load in Google Chrome:
-
-1. Open Chrome and navigate to: `chrome://extensions`
+1. Navigate to `chrome://extensions`
 2. Enable the **"Developer mode"** toggle in the top-right corner.
-3. Click the **"Load unpacked"** button in the top-left corner.
-4. Select the output directory: `dist/` of this project.
+3. Click **"Load unpacked"** in the top-left corner.
+4. Select the `dist/` directory inside this repository.
 
-The extension icon will now appear in your browser, ready to manage your bookmarks!
+---
+
+## 📄 License
+
+Distributed under the [MIT License](LICENSE). Open-source for personal and educational use.
