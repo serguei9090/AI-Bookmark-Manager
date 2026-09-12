@@ -619,8 +619,8 @@ export function OrganizeView() {
 						isSelected
 							? "bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400 font-semibold"
 							: isFolderEmpty
-								? "bg-amber-500/5 dark:bg-amber-500/5 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-850"
-								: "hover:bg-gray-100 dark:hover:bg-gray-850 text-gray-700 dark:text-gray-300"
+								? "bg-amber-500/5 dark:bg-amber-500/5 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800"
+								: "hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-300"
 					}`}
 					onClick={() => setSelectedFolderFilter(node.id)}
 					onKeyDown={(e) => {
@@ -818,7 +818,7 @@ export function OrganizeView() {
 	return (
 		<div className="h-full flex gap-6 overflow-hidden max-w-7xl mx-auto">
 			{/* LEFT SIDEBAR: Live Chrome Folder Tree */}
-			<aside className="w-80 flex-shrink-0 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-850 rounded-2xl p-4 flex flex-col h-[calc(100vh-80px)] shadow-sm">
+			<aside className="w-80 flex-shrink-0 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-4 flex flex-col h-[calc(100vh-80px)] shadow-sm">
 				<div className="flex items-center justify-between pb-3 border-b border-gray-100 dark:border-gray-800 mb-4 shrink-0">
 					<h3 className="font-bold text-sm dark:text-white flex items-center gap-1.5">
 						<Folder size={16} className="text-blue-500" />
@@ -881,7 +881,7 @@ export function OrganizeView() {
 						className={`w-full flex items-center gap-2 py-1.5 px-3 rounded-lg cursor-pointer text-xs transition-colors border-0 bg-transparent text-left ${
 							selectedFolderFilter === "all"
 								? "bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400 font-semibold"
-								: "hover:bg-gray-100 dark:hover:bg-gray-850 text-gray-700 dark:text-gray-300"
+								: "hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-300"
 						}`}
 					>
 						<SlidersHorizontal size={14} className="shrink-0 text-gray-400" />
@@ -895,7 +895,7 @@ export function OrganizeView() {
 						className={`w-full flex items-center gap-2 py-1.5 px-3 rounded-lg cursor-pointer text-xs transition-colors border-0 bg-transparent text-left ${
 							selectedFolderFilter === "uncategorized"
 								? "bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400 font-semibold"
-								: "hover:bg-gray-100 dark:hover:bg-gray-850 text-gray-700 dark:text-gray-300"
+								: "hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-300"
 						}`}
 					>
 						<HelpCircle size={14} className="shrink-0 text-gray-400" />
@@ -951,7 +951,7 @@ export function OrganizeView() {
 			</aside>
 
 			{/* MAIN WORKSPACE: Bookmarks Dense List Rows */}
-			<main className="flex-1 flex flex-col bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-850 rounded-2xl p-5 h-[calc(100vh-80px)] overflow-hidden shadow-sm">
+			<main className="flex-1 flex flex-col bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5 h-[calc(100vh-80px)] overflow-hidden shadow-sm">
 				{/* HEADER CONTROLS */}
 				<div className="flex flex-col gap-4 border-b border-gray-100 dark:border-gray-800 pb-4 shrink-0">
 					<div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -1050,7 +1050,7 @@ export function OrganizeView() {
 								placeholder="Search visible bookmarks..."
 								value={search}
 								onChange={(e) => setSearch(e.target.value)}
-								className="w-full pl-9 pr-3 py-1.5 bg-gray-50 dark:bg-gray-850 border border-gray-200 dark:border-gray-700 rounded-xl dark:text-white text-xs outline-none focus:ring-2 focus:ring-blue-500"
+								className="w-full pl-9 pr-3 py-1.5 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 text-xs outline-none focus:ring-2 focus:ring-blue-500 transition-colors"
 							/>
 						</div>
 
@@ -1060,7 +1060,7 @@ export function OrganizeView() {
 							onChange={(e) =>
 								setFilterLock(e.target.value as "all" | "locked" | "unlocked")
 							}
-							className="w-full sm:w-36 bg-gray-50 dark:bg-gray-850 border border-gray-200 dark:border-gray-700 rounded-xl px-2.5 py-1.5 dark:text-white text-xs outline-none"
+							className="w-full sm:w-36 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-2.5 py-1.5 text-gray-700 dark:text-white text-xs outline-none cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
 						>
 							<option value="all">🔒 All Lock States</option>
 							<option value="locked">🔒 Locked Only</option>
@@ -1075,7 +1075,7 @@ export function OrganizeView() {
 									e.target.value as "date" | "title" | "folder" | "domain",
 								)
 							}
-							className="w-full sm:w-36 bg-gray-50 dark:bg-gray-850 border border-gray-200 dark:border-gray-700 rounded-xl px-2.5 py-1.5 dark:text-white text-xs outline-none"
+							className="w-full sm:w-36 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-2.5 py-1.5 text-gray-700 dark:text-white text-xs outline-none cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
 						>
 							<option value="date">📅 Sort: Date Added</option>
 							<option value="title">🔤 Sort: Title</option>
@@ -1096,7 +1096,7 @@ export function OrganizeView() {
 							<button
 								type="button"
 								onClick={() => bulkLock(true)}
-								className="bg-white hover:bg-gray-50 dark:bg-gray-800 dark:hover:bg-gray-750 text-gray-750 dark:text-white px-2.5 py-1.5 border border-gray-250 dark:border-gray-750 rounded-lg flex items-center gap-1 font-medium cursor-pointer"
+								className="bg-white hover:bg-gray-50 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-700 dark:text-white px-2.5 py-1.5 border border-gray-200 dark:border-gray-700 rounded-lg flex items-center gap-1 font-medium cursor-pointer transition-colors"
 							>
 								<Lock size={12} />
 								Lock Selected
@@ -1104,7 +1104,7 @@ export function OrganizeView() {
 							<button
 								type="button"
 								onClick={() => bulkLock(false)}
-								className="bg-white hover:bg-gray-50 dark:bg-gray-800 dark:hover:bg-gray-750 text-gray-750 dark:text-white px-2.5 py-1.5 border border-gray-250 dark:border-gray-750 rounded-lg flex items-center gap-1 font-medium cursor-pointer"
+								className="bg-white hover:bg-gray-50 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-700 dark:text-white px-2.5 py-1.5 border border-gray-200 dark:border-gray-700 rounded-lg flex items-center gap-1 font-medium cursor-pointer transition-colors"
 							>
 								<Unlock size={12} />
 								Unlock Selected
@@ -1156,7 +1156,7 @@ export function OrganizeView() {
 													placeholder="Search folders..."
 													value={bulkMoveSearch}
 													onChange={(e) => setBulkMoveSearch(e.target.value)}
-													className="w-full pl-8 pr-2.5 py-2 bg-gray-50 dark:bg-gray-850 border border-gray-300 dark:border-gray-700 rounded-lg text-xs dark:text-white outline-none focus:ring-1 focus:ring-blue-500"
+													className="w-full pl-8 pr-2.5 py-2 bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg text-xs text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 outline-none focus:ring-1 focus:ring-blue-500 transition-colors"
 													onClick={(e) => e.stopPropagation()}
 												/>
 											</div>
@@ -1167,7 +1167,7 @@ export function OrganizeView() {
 														bulkMoveToFolder(null);
 														setShowBulkMoveMenu(false);
 													}}
-													className="w-full text-left px-2.5 py-2 hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-750 dark:text-gray-300 text-xs flex items-center justify-between gap-1.5 rounded-lg transition-colors group/item cursor-pointer"
+													className="w-full text-left px-2.5 py-2 hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-300 text-xs flex items-center justify-between gap-1.5 rounded-lg transition-colors group/item cursor-pointer"
 												>
 													<div className="flex items-center gap-2 min-w-0">
 														<Globe
@@ -1210,7 +1210,7 @@ export function OrganizeView() {
 																bulkMoveToFolder(f.id);
 																setShowBulkMoveMenu(false);
 															}}
-															className="w-full text-left px-2.5 py-2 hover:bg-gray-100 dark:hover:bg-gray-850 text-gray-700 dark:text-gray-300 text-xs flex items-center justify-between gap-1.5 rounded-lg transition-colors group/item cursor-pointer"
+															className="w-full text-left px-2.5 py-2 hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-300 text-xs flex items-center justify-between gap-1.5 rounded-lg transition-colors group/item cursor-pointer"
 														>
 															<div className="flex items-center gap-2 min-w-0">
 																<Folder
@@ -1244,7 +1244,7 @@ export function OrganizeView() {
 				{/* WORKSPACE ROWS GRID CONTAINER */}
 				<div className="flex-1 overflow-y-auto mt-4 pr-1">
 					<table className="w-full table-fixed border-collapse text-left text-xs font-sans">
-						<thead className="bg-gray-50 dark:bg-gray-850 text-gray-500 uppercase tracking-wider sticky top-0 z-10">
+						<thead className="bg-gray-50 dark:bg-gray-900 border-b border-gray-100 dark:border-gray-800 text-gray-500 dark:text-gray-400 uppercase tracking-wider sticky top-0 z-10">
 							<tr>
 								<th className="p-3 w-[45px] text-center">
 									<button
@@ -1317,7 +1317,7 @@ export function OrganizeView() {
 									return (
 										<tr
 											key={bm.id}
-											className={`hover:bg-gray-50/70 dark:hover:bg-gray-850/40 transition-colors group ${
+											className={`hover:bg-gray-50/70 dark:hover:bg-gray-800/40 transition-colors group ${
 												isChecked ? "bg-blue-50/20 dark:bg-blue-900/10" : ""
 											}`}
 										>
@@ -1338,7 +1338,7 @@ export function OrganizeView() {
 
 											{/* Favicon */}
 											<td className="p-3">
-												<div className="w-6 h-6 rounded bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-850 flex items-center justify-center overflow-hidden shrink-0 shadow-sm">
+												<div className="w-6 h-6 rounded bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-800 flex items-center justify-center overflow-hidden shrink-0 shadow-sm">
 													{getFaviconUrl(bm.url) ? (
 														<img
 															src={getFaviconUrl(bm.url)}
@@ -1389,7 +1389,7 @@ export function OrganizeView() {
 															manuallyAssigned: true, // Manual changes trigger lock
 														});
 													}}
-													className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg px-2 py-1 text-xs dark:text-white outline-none focus:ring-1 focus:ring-blue-500 font-medium"
+													className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg px-2 py-1 text-xs text-gray-700 dark:text-white outline-none focus:ring-1 focus:ring-blue-500 font-medium cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
 												>
 													<option value="none">🌐 Root / Uncategorized</option>
 													{folders.map((f) => (
@@ -1412,8 +1412,8 @@ export function OrganizeView() {
 														}
 														className={`p-1.5 rounded-lg border cursor-pointer inline-flex items-center justify-center transition-all ${
 															bm.manuallyAssigned
-																? "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-900/50 text-emerald-600 dark:text-emerald-400"
-																: "bg-gray-50 dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-400 hover:text-gray-600"
+																? "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-900/50 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-100 dark:hover:bg-emerald-900/30"
+																: "bg-gray-50 dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700"
 														}`}
 														title={
 															bm.manuallyAssigned
@@ -1478,7 +1478,7 @@ export function OrganizeView() {
 								type="button"
 								onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
 								disabled={currentPage === 1}
-								className="px-3 py-1.5 rounded-lg border border-gray-250 dark:border-gray-700 bg-white dark:bg-gray-800 disabled:opacity-40 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors font-medium cursor-pointer"
+								className="px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 disabled:opacity-40 hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-750 dark:text-gray-200 transition-colors font-medium cursor-pointer"
 							>
 								Previous
 							</button>
@@ -1504,7 +1504,7 @@ export function OrganizeView() {
 										className={`w-8 h-8 rounded-lg border flex items-center justify-center font-medium transition-colors cursor-pointer ${
 											currentPage === pageNum
 												? "bg-blue-600 text-white border-blue-600 font-semibold"
-												: "border-gray-250 dark:border-gray-700 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300"
+												: "border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300"
 										}`}
 									>
 										{pageNum}
@@ -1518,7 +1518,7 @@ export function OrganizeView() {
 									setCurrentPage((prev) => Math.min(totalPages, prev + 1))
 								}
 								disabled={currentPage === totalPages}
-								className="px-3 py-1.5 rounded-lg border border-gray-250 dark:border-gray-700 bg-white dark:bg-gray-800 disabled:opacity-40 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors font-medium cursor-pointer"
+								className="px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 disabled:opacity-40 hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-750 dark:text-gray-200 transition-colors font-medium cursor-pointer"
 							>
 								Next
 							</button>
@@ -1532,7 +1532,7 @@ export function OrganizeView() {
 									setItemsPerPage(Number(e.target.value));
 									setCurrentPage(1);
 								}}
-								className="bg-white dark:bg-gray-800 border border-gray-250 dark:border-gray-700 rounded-lg px-2.5 py-1.5 outline-none text-xs dark:text-white"
+								className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-750 dark:text-white rounded-lg px-2.5 py-1.5 outline-none text-xs cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
 							>
 								<option value={25}>25 per page</option>
 								<option value={50}>50 per page</option>
