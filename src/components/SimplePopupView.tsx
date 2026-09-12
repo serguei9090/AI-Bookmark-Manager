@@ -2,7 +2,6 @@ import {
 	AlertCircle,
 	ArrowLeft,
 	Check,
-	Cpu,
 	ExternalLink,
 	Folder,
 	Globe,
@@ -732,28 +731,28 @@ export function SimplePopupView() {
 							</div>
 						</div>
 
-						{/* EMBEDDINGS & MCP INTEGRATION SHORTCUT */}
+						{/* MCP INTEGRATION SHORTCUT */}
 						<div className="p-3 bg-purple-50/60 dark:bg-purple-950/20 border border-purple-200 dark:border-purple-900/40 rounded-xl space-y-2">
 							<div className="flex items-center justify-between">
 								<span className="text-xs font-bold text-purple-900 dark:text-purple-300 flex items-center gap-1.5">
-									<Cpu size={14} className="text-purple-600" />
-									Vector Embeddings & MCP
+									<Server size={14} className="text-purple-600" />
+									Model Context Protocol (MCP)
 								</span>
 								<span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-purple-100 dark:bg-purple-900/50 text-purple-700 dark:text-purple-300">
 									v0.6.0
 								</span>
 							</div>
 							<p className="text-[11px] text-gray-600 dark:text-gray-400 leading-tight">
-								Local ONNX model download, semantic search ranking, and MCP
-								client config are available in the full dashboard settings.
+								Connect your bookmarks directly to Claude Desktop, Cursor,
+								Antigravity, or other AI clients via MCP.
 							</p>
 							<button
 								type="button"
 								onClick={() => handleOpenDashboard("settings")}
 								className="w-full py-1.5 px-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-xs"
 							>
-								<Server size={12} />
-								<span>Open MCP & Embeddings Settings ↗</span>
+								<ExternalLink size={12} />
+								<span>Open MCP Settings ↗</span>
 							</button>
 						</div>
 
