@@ -22,23 +22,6 @@ try {
 		);
 	}
 
-	// Vite statically discovers a `new URL(...)` reference to the onnxruntime
-	// WASM binary inside transformers.js's own bundled code and copies it to
-	// dist/assets, even though embeddingService.ts always overrides
-	// env.backends.onnx.wasm.wasmPaths to the copy already shipped at
-	// public/ort/ (Vite can't see that runtime branch at build time). Left
-	// alone, this duplicates a ~23MB file that's never actually fetched.
-	const assetsDir = path.join(distDir, "assets");
-	if (fs.existsSync(assetsDir)) {
-		const staleOrtAssets = fs
-			.readdirSync(assetsDir)
-			.filter((f) => f.startsWith("ort-wasm") && f.endsWith(".wasm"));
-		for (const f of staleOrtAssets) {
-			fs.unlinkSync(path.join(assetsDir, f));
-			console.log(`🧹 Removed unused duplicate WASM asset: assets/${f}`);
-		}
-	}
-
 	// 2. Generate Manifest V3 manifest.json
 	console.log("📝 Creating manifest.json...");
 	const manifest = {

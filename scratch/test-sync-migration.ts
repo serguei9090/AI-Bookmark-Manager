@@ -1,18 +1,22 @@
 /**
  * Test Sync Storage and Legacy Migration
  */
-import { chunkPayload, reassembleChunks, type SyncPayload } from "../src/services/syncStorage";
+import {
+	chunkPayload,
+	reassembleChunks,
+	type SyncPayload,
+} from "../src/services/syncStorage";
 
 function runChunkTest() {
 	console.log("--- Test 1: Chunking and Reassembly ---");
 	const mockPayload: SyncPayload = {
 		version: 1,
-	updatedAt: Date.now(),
-	bookmarks: {},
-	folders: {
-		"f-1": { promptContext: "Engineering and TypeScript resources" },
-		"f-2": { promptContext: "Machine learning papers and guides" },
-	},
+		updatedAt: Date.now(),
+		bookmarks: {},
+		folders: {
+			"f-1": { promptContext: "Engineering and TypeScript resources" },
+			"f-2": { promptContext: "Machine learning papers and guides" },
+		},
 	};
 
 	for (let i = 0; i < 150; i++) {

@@ -1,7 +1,7 @@
 {
 	"name": "ai-bookmarks-mcp",
-	"version": "1.0.1",
-	"description": "Model Context Protocol server exposing your Chrome bookmarks (keyword + local semantic vector search) to AI agents like Claude Desktop, Antigravity, Cursor, and Cline.",
+	"version": "1.2.0",
+	"description": "Model Context Protocol server exposing your Chrome bookmarks (keyword search over tags and AI summaries) to AI agents like Claude Desktop, Antigravity, Cursor, and Cline.",
 	"type": "module",
 	"license": "MIT",
 	"repository": {
@@ -15,7 +15,6 @@
 		"model-context-protocol",
 		"bookmarks",
 		"chrome-bookmarks",
-		"semantic-search",
 		"claude"
 	],
 	"files": [
@@ -29,7 +28,6 @@
 		"start": "node dist/index.js"
 	},
 	"dependencies": {
-		"@huggingface/transformers": "^4.2.0",
 		"@modelcontextprotocol/sdk": "^1.5.0"
 	},
 	"devDependencies": {

@@ -46,9 +46,17 @@ const isActualExtensionPopup =
 
 function AppLayout() {
 	const [activeTab, setActiveTab] = useState(() => {
+		const validTabs = [
+			"bookmarks",
+			"organize",
+			"categories",
+			"tools",
+			"history",
+			"settings",
+		];
 		if (typeof window !== "undefined") {
 			const paramTab = new URLSearchParams(window.location.search).get("tab");
-			if (paramTab) return paramTab;
+			if (paramTab && validTabs.includes(paramTab)) return paramTab;
 		}
 		return "bookmarks";
 	});

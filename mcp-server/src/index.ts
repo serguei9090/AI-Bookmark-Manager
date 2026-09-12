@@ -3,10 +3,16 @@
  * Model Context Protocol (MCP) Server
  *
  * Exposes three primary tools for AI Assistants:
- * 1. search_bookmarks (hybrid keyword and semantic vector search, when the
- *    extension's semantic search toggle is on and bookmarks are indexed)
+ * 1. search_bookmarks (multi-term keyword search over title/url/tags/summary)
  * 2. list_folders (returns taxonomy and promptContexts)
  * 3. get_bookmark (retrieves tags, summary, and metadata by ID or URL)
+ *
+ * Reads Chrome's native Bookmarks file directly (auto-detected per OS) —
+ * tags and summaries ride along via the extension's shadow-folder sync, so
+ * this needs zero setup. Embeddings are extension-only (local search box,
+ * chrome.storage.local) and never leave the browser — an LLM agent calling
+ * this server can already rephrase/retry queries itself, so vector search
+ * here would duplicate reasoning the caller already does.
  */
 
 import * as fs from "node:fs";
@@ -26,7 +32,6 @@ interface Bookmark {
 	tags: string[];
 	summary: string;
 	dateAdded: number;
-	embedding?: number[];
 }
 
 interface Folder {
@@ -36,23 +41,13 @@ interface Folder {
 	promptContext: string;
 }
 
-/** Mirrors the extension's semantic-search toggle, synced via the shadow folder. */
-interface SearchSettingsMeta {
-	semanticSearchEnabled?: boolean;
-	embeddingProvider?: "gemini" | "local";
-}
-
 interface BookmarkData {
 	bookmarks: Bookmark[];
 	folders: Folder[];
-	searchSettings?: SearchSettingsMeta;
 }
 
 const CHUNK_PREFIX = "bm_meta_v1_";
 const METADATA_FOLDER_NAME = ".ai_bookmark_metadata";
-/** Must match LOCAL_MODEL_ID in src/services/embeddingService.ts so query
- * vectors and synced bookmark vectors live in the same embedding space. */
-const LOCAL_MODEL_ID = "Xenova/all-MiniLM-L6-v2";
 
 type ChromeNode = {
 	id: string;
@@ -137,7 +132,6 @@ function parseChromeBookmarksFile(filePath: string): BookmarkData {
 	type SyncBookmarkMeta = {
 		tags?: string[];
 		summary?: string;
-		embedding?: number[];
 	};
 
 	type SyncFolderMeta = {
@@ -147,7 +141,6 @@ function parseChromeBookmarksFile(filePath: string): BookmarkData {
 	let syncedMeta: {
 		bookmarks: Record<string, SyncBookmarkMeta>;
 		folders: Record<string, SyncFolderMeta>;
-		searchSettings?: SearchSettingsMeta;
 	} = { bookmarks: {}, folders: {} };
 
 	if (metadataFolder && (metadataFolder as ChromeNode).children) {
@@ -223,7 +216,6 @@ function parseChromeBookmarksFile(filePath: string): BookmarkData {
 				tags: meta.tags || [],
 				summary: meta.summary || "",
 				dateAdded: Number(node.date_added) || Date.now(),
-				embedding: meta.embedding,
 			});
 		}
 	};
@@ -235,40 +227,21 @@ function parseChromeBookmarksFile(filePath: string): BookmarkData {
 	return {
 		bookmarks: bookmarksList,
 		folders: foldersList,
-		searchSettings: syncedMeta.searchSettings,
 	};
 }
 
 function loadBookmarkData(): BookmarkData {
-	// 1. If an explicit file is specified, check if it's Chrome format or JSON export
+	// Optional override, e.g. a non-default Chrome profile path.
 	const explicitPath = process.env.BOOKMARKS_DATA_PATH;
 	if (explicitPath && fs.existsSync(explicitPath)) {
 		try {
-			const raw = fs.readFileSync(explicitPath, "utf-8");
-			const parsed = JSON.parse(raw);
-			if (parsed.roots) {
-				return parseChromeBookmarksFile(explicitPath);
-			}
-			if (parsed.bookmarks && parsed.folders) {
-				return parsed as BookmarkData;
-			}
+			return parseChromeBookmarksFile(explicitPath);
 		} catch (e) {
 			console.error("[MCP] Error reading explicit bookmarks data path:", e);
 		}
 	}
 
-	// 2. Local exported json file fallback (for development/testing)
-	const localExport = path.join(process.cwd(), "bookmarks-data.json");
-	if (fs.existsSync(localExport)) {
-		try {
-			const raw = fs.readFileSync(localExport, "utf-8");
-			return JSON.parse(raw) as BookmarkData;
-		} catch (e) {
-			console.error("[MCP] Error reading local bookmarks-data.json:", e);
-		}
-	}
-
-	// 3. Auto-detect native Chrome Bookmarks file (Zero configuration!)
+	// Auto-detect native Chrome Bookmarks file (zero configuration).
 	const chromePath = getDefaultChromeBookmarksPath();
 	if (chromePath && fs.existsSync(chromePath)) {
 		try {
@@ -281,81 +254,10 @@ function loadBookmarkData(): BookmarkData {
 	return { bookmarks: [], folders: [] };
 }
 
-/** Cosine similarity between two equal-length float vectors. */
-function cosineSimilarity(a: number[], b: number[]): number {
-	if (!a || !b || a.length !== b.length || a.length === 0) return 0;
-	let dot = 0;
-	let normA = 0;
-	let normB = 0;
-	for (let i = 0; i < a.length; i++) {
-		dot += a[i] * b[i];
-		normA += a[i] * a[i];
-		normB += b[i] * b[i];
-	}
-	if (normA === 0 || normB === 0) return 0;
-	return dot / (Math.sqrt(normA) * Math.sqrt(normB));
-}
-
-type FeatureExtractor = (
-	text: string,
-	options: { pooling: "mean"; normalize: boolean },
-) => Promise<{ data: Float32Array | number[] }>;
-
-let localExtractorPromise: Promise<FeatureExtractor> | null = null;
-
-/**
- * Lazily loads the local MiniLM model. MCP is called by external agents
- * (Claude Desktop, Antigravity, Cursor, ...) that need a self-contained
- * search tool — it deliberately never depends on the bookmark extension's
- * own AI provider/API keys (those are for a separate concern: auto-sort and
- * tagging). The query is always embedded locally, at no cost and no
- * network dependency once this model is cached.
- */
-function getLocalExtractor(): Promise<FeatureExtractor> {
-	if (!localExtractorPromise) {
-		localExtractorPromise = import("@huggingface/transformers").then(
-			async ({ pipeline, env }) => {
-				env.allowLocalModels = false;
-				const extractor = await pipeline("feature-extraction", LOCAL_MODEL_ID);
-				return extractor as unknown as FeatureExtractor;
-			},
-		);
-	}
-	return localExtractorPromise;
-}
-
-/**
- * Embeds the search query locally so results can be scored against the
- * bookmark vectors synced from the shadow folder. Returns null (never a
- * fabricated vector) when semantic search is off or embedding fails, so
- * callers fall back to plain keyword matching.
- *
- * Note: this only produces matches against bookmarks that were themselves
- * indexed with the Local ONNX provider (384-dim, same model). Bookmarks
- * indexed via the extension's Gemini provider (768-dim) won't line up with
- * this query vector — they're excluded by the dimension check in the caller
- * and fall back to keyword matching for those specific bookmarks.
- */
-async function embedQueryIfEnabled(
-	query: string,
-	searchSettings: SearchSettingsMeta | undefined,
-): Promise<number[] | null> {
-	if (!searchSettings?.semanticSearchEnabled) return null;
-
-	try {
-		const extractor = await getLocalExtractor();
-		const output = await extractor(query, { pooling: "mean", normalize: true });
-		return Array.from(output.data);
-	} catch (e) {
-		console.error("[MCP] Local query embedding failed:", e);
-		return null;
-	}
-}
-
 const server = new Server(
 	{
 		name: "ai-bookmarks",
-		version: "1.0.0",
+		version: "1.2.0",
 	},
 	{
 		capabilities: {
@@ -370,10 +272,10 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
 			{
 				name: "search_bookmarks",
 				description:
-					"Search bookmarks by keywords, concepts, tags, or summaries. Uses " +
-					"semantic vector search (matching the embedding provider configured " +
-					"in the extension) when semantic search is enabled there and " +
-					"bookmarks have been indexed; otherwise falls back to keyword matching.",
+					"Search bookmarks by keywords, tags, or summaries. Matches are " +
+					"scored by how many of the query's individual words appear across " +
+					"title/url/tags/summary, so try specific, literal terms — rephrase " +
+					"or retry with synonyms if the first query comes back empty.",
 				inputSchema: {
 					type: "object",
 					properties: {
@@ -384,6 +286,23 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
 						},
 					},
 					required: ["query"],
+				},
+			},
+			{
+				name: "get_all_bookmarks",
+				description:
+					"Returns every bookmark (id, title, url, tags, summary, folderId) " +
+					"in one call, with no search filtering. Use this to read the whole " +
+					"library at once — e.g. to reason over it yourself, or to answer " +
+					"something search_bookmarks' word-matching would miss.",
+				inputSchema: {
+					type: "object",
+					properties: {
+						folderId: {
+							type: "string",
+							description: "Optional: only bookmarks directly in this folder",
+						},
+					},
 				},
 			},
 			{
@@ -416,6 +335,24 @@ server.setRequestHandler(
 		params: { name: string; arguments?: Record<string, unknown> };
 	}) => {
 		const data = loadBookmarkData();
+
+		if (req.params.name === "get_all_bookmarks") {
+			const folderId = req.params.arguments?.folderId
+				? String(req.params.arguments.folderId)
+				: null;
+			const bookmarks = folderId
+				? data.bookmarks.filter((b) => b.folderId === folderId)
+				: data.bookmarks;
+
+			return {
+				content: [
+					{
+						type: "text",
+						text: JSON.stringify(bookmarks, null, 2),
+					},
+				],
+			};
+		}
 
 		if (req.params.name === "list_folders") {
 			return {
@@ -455,37 +392,32 @@ server.setRequestHandler(
 
 		if (req.params.name === "search_bookmarks") {
 			const rawQuery = String(req.params.arguments?.query || "");
-			const query = rawQuery.toLowerCase();
+			const terms = rawQuery
+				.toLowerCase()
+				.split(/\s+/)
+				.filter((t) => t.length > 0);
 			const limit = Number(req.params.arguments?.limit || 10);
 
-			const keywordMatch = (bm: Bookmark) =>
-				bm.title.toLowerCase().includes(query) ||
-				bm.url.toLowerCase().includes(query) ||
-				bm.summary.toLowerCase().includes(query) ||
-				bm.tags.some((t) => t.toLowerCase().includes(query));
+			// Score by how many distinct query terms appear anywhere in the
+			// bookmark's searchable text, rather than requiring the whole query
+			// as one literal substring — "manage sql database" then matches a
+			// summary that says "administering a SQL database" even though the
+			// phrasing differs.
+			const scoreBookmark = (bm: Bookmark): number => {
+				const haystack = [bm.title, bm.url, bm.summary, ...bm.tags]
+					.join(" ")
+					.toLowerCase();
+				return terms.reduce(
+					(score, term) => score + (haystack.includes(term) ? 1 : 0),
+					0,
+				);
+			};
 
-			const queryEmbedding = await embedQueryIfEnabled(
-				rawQuery,
-				data.searchSettings,
-			);
-
-			let matches: Bookmark[];
-			if (queryEmbedding && queryEmbedding.length > 0) {
-				matches = data.bookmarks
-					.map((bm) => {
-						const keywordScore = keywordMatch(bm) ? 0.5 : 0;
-						const vectorScore =
-							bm.embedding && bm.embedding.length === queryEmbedding.length
-								? Math.max(0, cosineSimilarity(queryEmbedding, bm.embedding))
-								: 0;
-						return { bm, score: Math.max(keywordScore, vectorScore) };
-					})
-					.filter((item) => item.score > 0.15)
-					.sort((a, b) => b.score - a.score)
-					.map((item) => item.bm);
-			} else {
-				matches = data.bookmarks.filter(keywordMatch);
-			}
+			const matches = data.bookmarks
+				.map((bm) => ({ bm, score: scoreBookmark(bm) }))
+				.filter((item) => item.score > 0)
+				.sort((a, b) => b.score - a.score)
+				.map((item) => item.bm);
 
 			return {
 				content: [

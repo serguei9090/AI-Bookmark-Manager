@@ -1,27 +1,21 @@
 import {
 	AlertCircle,
-	CheckCircle2,
 	Copy,
-	Cpu,
-	Download,
-	FileJson,
-	FolderOpen,
+	Loader2,
 	RefreshCw,
 	Server,
 	Settings as SettingsIcon,
 	Sliders,
 	Sparkles,
-	Unlink,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { fetchModels, testConnection } from "../services/aiService";
-import {
-	generateBookmarkEmbedding,
-	getLocalModelExtractor,
-	type ModelLoadProgress,
-} from "../services/embeddingService";
 import { useAppContext } from "../store";
-import type { AIProvider, Settings } from "../types";
+import {
+	AI_PROCESSING_STALE_MS,
+	type AIProvider,
+	type Settings,
+} from "../types";
 import {
 	clearDebugLog,
 	type DebugLogEntry,
@@ -30,40 +24,36 @@ import {
 } from "../utils/debugLog";
 
 export function SettingsView() {
-	const {
-		settings,
-		setSettings,
-		folders,
-		bookmarks,
-		triggerAutoOrganize,
-		updateBookmark,
-		addToast,
-		mcpExportFileName,
-		mcpExportSupported,
-		pickMcpExportFile,
-		clearMcpExportFile,
-		exportNowToMcpFile,
-	} = useAppContext();
+	const { settings, setSettings, bookmarks, folders, triggerAutoOrganize } =
+		useAppContext();
 	const [localSaving, setLocalSaving] = useState(false);
+	const [isTesting, setIsTesting] = useState(false);
+	const [testStatus, setTestStatus] = useState<{
+		type: "success" | "error";
+		message: string;
+	} | null>(null);
+
+	// States to support model fetching and dropdown:
 	const [isFetching, setIsFetching] = useState(false);
 	const [fetchedModels, setFetchedModels] = useState<string[]>([]);
 	const [fetchError, setFetchError] = useState<string | null>(null);
 	const [modelMeta, setModelMeta] = useState<
 		Record<string, { outputTokenLimit?: number }>
 	>({});
-	const [isTesting, setIsTesting] = useState(false);
-	const [testStatus, setTestStatus] = useState<{
-		type: "success" | "error";
-		message: string;
-	} | null>(null);
 	const [isCustom, setIsCustom] = useState(false);
 	const [debugEntries, setDebugEntries] = useState<DebugLogEntry[] | null>(
 		null,
 	);
 	const [debugCopied, setDebugCopied] = useState(false);
-	const [showDownloadModal, setShowDownloadModal] = useState(false);
-	const [isDownloadingModel, setIsDownloadingModel] = useState(false);
-	const [downloadProgress, setDownloadProgress] = useState(0);
+
+	// Forces a re-render every few seconds so a bookmark stuck mid-"processing"
+	// (background run died without ever clearing the marker) automatically
+	// flips over to the failed/retry list once AI_PROCESSING_STALE_MS elapses.
+	const [, forceTick] = useState(0);
+	useEffect(() => {
+		const timer = setInterval(() => forceTick((t) => t + 1), 5000);
+		return () => clearInterval(timer);
+	}, []);
 	const [mcpCopied, setMcpCopied] = useState(false);
 	const [mcpMode, setMcpMode] = useState<"npx" | "local">("npx");
 
@@ -82,99 +72,6 @@ export function SettingsView() {
 			setIsCustom(!fetchedModels.includes(settings.model));
 		}
 	}, [fetchedModels, settings.model]);
-
-	const [isEmbeddingBatch, setIsEmbeddingBatch] = useState(false);
-	const [embeddingProgress, setEmbeddingProgress] = useState<{
-		current: number;
-		total: number;
-	} | null>(null);
-	const cancelEmbeddingRef = useRef(false);
-
-	const embeddedCount = useMemo(() => {
-		return bookmarks.filter((b) => b.embedding && b.embedding.length > 0)
-			.length;
-	}, [bookmarks]);
-	const totalBookmarks = bookmarks.length;
-	const embeddedPercent =
-		totalBookmarks > 0 ? Math.round((embeddedCount / totalBookmarks) * 100) : 0;
-
-	const handleBatchEmbed = async (onlyMissing = true) => {
-		const targets = onlyMissing
-			? bookmarks.filter((b) => !b.embedding || b.embedding.length === 0)
-			: bookmarks;
-
-		if (targets.length === 0) return;
-
-		setIsEmbeddingBatch(true);
-		cancelEmbeddingRef.current = false;
-		setEmbeddingProgress({ current: 0, total: targets.length });
-
-		let processed = 0;
-		for (const bm of targets) {
-			if (cancelEmbeddingRef.current) break;
-			try {
-				const vector = await generateBookmarkEmbedding(
-					bm.title,
-					bm.url,
-					bm.summary,
-					bm.tags,
-					settings,
-				);
-				if (vector) {
-					updateBookmark(bm.id, { embedding: vector });
-				}
-			} catch (e) {
-				console.warn("Failed embedding bookmark:", bm.id, e);
-			}
-			processed++;
-			setEmbeddingProgress({ current: processed, total: targets.length });
-			await new Promise((r) => setTimeout(r, 15));
-		}
-
-		setIsEmbeddingBatch(false);
-		setEmbeddingProgress(null);
-	};
-
-	const handleDownloadLocalModel = async () => {
-		setIsDownloadingModel(true);
-		setDownloadProgress(0);
-		// Aggregate per-file byte progress into one overall percentage — the
-		// model ships as several files (config, tokenizer, weights) that
-		// download/report concurrently.
-		const fileBytes = new Map<string, { loaded: number; total: number }>();
-		try {
-			await getLocalModelExtractor((info: ModelLoadProgress) => {
-				if (
-					info.status === "progress" &&
-					info.file &&
-					typeof info.loaded === "number" &&
-					typeof info.total === "number" &&
-					info.total > 0
-				) {
-					fileBytes.set(info.file, { loaded: info.loaded, total: info.total });
-					let loadedSum = 0;
-					let totalSum = 0;
-					for (const f of fileBytes.values()) {
-						loadedSum += f.loaded;
-						totalSum += f.total;
-					}
-					setDownloadProgress(
-						totalSum > 0 ? Math.round((loadedSum / totalSum) * 100) : 0,
-					);
-				}
-			});
-			setDownloadProgress(100);
-			setSettings((prev) => ({ ...prev, localModelDownloaded: true }));
-		} catch (e) {
-			console.error("Failed to download local embedding model:", e);
-			addToast(
-				`Failed to download local model: ${e instanceof Error ? e.message : String(e)}`,
-				"error",
-			);
-		} finally {
-			setIsDownloadingModel(false);
-		}
-	};
 
 	const handleSave = () => {
 		setLocalSaving(true);
@@ -836,66 +733,92 @@ export function SettingsView() {
 							);
 							if (effectiveFolderId) monitoredIds.add(effectiveFolderId);
 
-							const failedBookmarks = bookmarks.filter(
+							const isProcessing = (b: (typeof bookmarks)[number]) =>
+								!b.aiFailed &&
+								!!b.aiProcessingStartedAt &&
+								Date.now() - b.aiProcessingStartedAt < AI_PROCESSING_STALE_MS;
+
+							const unorganized = bookmarks.filter(
 								(b) =>
 									b.aiFailed ||
 									(b.folderId !== null &&
 										monitoredIds.has(b.folderId) &&
 										!b.summary),
 							);
+							const processingBookmarks = unorganized.filter(isProcessing);
+							const failedBookmarks = unorganized.filter(
+								(b) => !isProcessing(b),
+							);
 
-							if (failedBookmarks.length === 0) return null;
+							if (
+								failedBookmarks.length === 0 &&
+								processingBookmarks.length === 0
+							)
+								return null;
 
 							return (
 								<div className="pt-4 border-t border-gray-100 dark:border-gray-700 space-y-3">
-									<h4 className="text-sm font-bold text-red-500 flex items-center gap-1.5">
-										<AlertCircle size={15} />
-										Unorganized / Failed Bookmarks ({failedBookmarks.length})
-									</h4>
-									<p className="text-xs text-gray-500 dark:text-gray-450">
-										The following bookmarks are in the monitored folder but
-										failed to be automatically organized by AI. You can retry
-										processing them.
-									</p>
-									<div className="max-h-60 overflow-y-auto border border-gray-100 dark:border-gray-700 rounded-xl divide-y divide-gray-100 dark:divide-gray-750 bg-gray-50/50 dark:bg-gray-900/30">
-										{failedBookmarks.map((bm) => (
-											<div
-												key={bm.id}
-												className="flex items-center justify-between gap-4 p-3 hover:bg-gray-50 dark:hover:bg-gray-900 transition-colors"
-											>
-												<div className="min-w-0 flex-1">
-													<span className="font-semibold text-xs text-gray-805 dark:text-gray-250 block truncate">
-														{bm.title}
-													</span>
-													<span className="text-[10px] text-gray-405 dark:text-gray-500 block truncate">
-														{bm.url}
-													</span>
-													{bm.aiError && (
-														<span
-															className="text-[10px] text-red-500 dark:text-red-400 block truncate mt-0.5"
-															title={bm.aiError}
-														>
-															{bm.aiError}
-														</span>
-													)}
-												</div>
-												<button
-													type="button"
-													onClick={() =>
-														triggerAutoOrganize(
-															bm.id,
-															bm.title,
-															bm.url,
-															bm.folderId,
-														)
-													}
-													className="px-3 py-1.5 text-xs font-semibold bg-blue-50 hover:bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:hover:bg-blue-900/40 dark:text-blue-400 rounded-lg border border-blue-200 dark:border-blue-900/30 transition-all cursor-pointer flex items-center gap-1 active:scale-95 shadow-sm shrink-0"
+									{processingBookmarks.length > 0 && (
+										<div className="flex items-center gap-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400">
+											<Loader2 size={13} className="animate-spin" />
+											AI Auto-Organize processing ({processingBookmarks.length})
+										</div>
+									)}
+									{failedBookmarks.length > 0 && (
+										<>
+											<h4 className="text-sm font-bold text-red-500 flex items-center gap-1.5">
+												<AlertCircle size={15} />
+												Unorganized / Failed Bookmarks ({failedBookmarks.length}
+												)
+											</h4>
+											<p className="text-xs text-gray-500 dark:text-gray-450">
+												The following bookmarks are in the monitored folder but
+												failed to be automatically organized by AI. You can
+												retry processing them.
+											</p>
+										</>
+									)}
+									{failedBookmarks.length > 0 && (
+										<div className="max-h-60 overflow-y-auto border border-gray-100 dark:border-gray-700 rounded-xl divide-y divide-gray-100 dark:divide-gray-750 bg-gray-50/50 dark:bg-gray-900/30">
+											{failedBookmarks.map((bm) => (
+												<div
+													key={bm.id}
+													className="flex items-center justify-between gap-4 p-3 hover:bg-gray-50 dark:hover:bg-gray-900 transition-colors"
 												>
-													Retry Organizing
-												</button>
-											</div>
-										))}
-									</div>
+													<div className="min-w-0 flex-1">
+														<span className="font-semibold text-xs text-gray-805 dark:text-gray-250 block truncate">
+															{bm.title}
+														</span>
+														<span className="text-[10px] text-gray-405 dark:text-gray-500 block truncate">
+															{bm.url}
+														</span>
+														{bm.aiError && (
+															<span
+																className="text-[10px] text-red-500 dark:text-red-400 block truncate mt-0.5"
+																title={bm.aiError}
+															>
+																{bm.aiError}
+															</span>
+														)}
+													</div>
+													<button
+														type="button"
+														onClick={() =>
+															triggerAutoOrganize(
+																bm.id,
+																bm.title,
+																bm.url,
+																bm.folderId,
+															)
+														}
+														className="px-3 py-1.5 text-xs font-semibold bg-blue-50 hover:bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:hover:bg-blue-900/40 dark:text-blue-400 rounded-lg border border-blue-200 dark:border-blue-900/30 transition-all cursor-pointer flex items-center gap-1 active:scale-95 shadow-sm shrink-0"
+													>
+														Retry Organizing
+													</button>
+												</div>
+											))}
+										</div>
+									)}
 								</div>
 							);
 						})()}
@@ -984,307 +907,6 @@ export function SettingsView() {
 						</div>
 					</div>
 				)}
-			</div>
-
-			{/* VECTOR EMBEDDINGS & SEMANTIC SEARCH SETTINGS */}
-			<div className="bg-white dark:bg-gray-800 rounded-2xl p-6 shadow-sm border border-gray-200 dark:border-gray-700 space-y-5">
-				<div className="flex items-center justify-between">
-					<div>
-						<h3 className="font-semibold text-lg dark:text-white flex items-center gap-2">
-							<Cpu className="text-purple-500" size={20} />
-							Vector Embeddings & Semantic Search
-						</h3>
-						<p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-							Configure how bookmark conceptual vectors are generated for AI
-							search and MCP query engines.
-						</p>
-					</div>
-					<div className="flex items-center gap-2">
-						<span className="text-xs text-gray-500 dark:text-gray-400">
-							Semantic Search
-						</span>
-						<button
-							type="button"
-							onClick={() =>
-								setSettings({
-									...settings,
-									semanticSearchEnabled: !(
-										settings.semanticSearchEnabled ?? true
-									),
-								})
-							}
-							className={`w-11 h-6 rounded-full transition-colors flex items-center ${
-								(settings.semanticSearchEnabled ?? true)
-									? "bg-purple-600"
-									: "bg-gray-300 dark:bg-gray-700"
-							} px-1 cursor-pointer`}
-						>
-							<div
-								className={`w-4 h-4 rounded-full bg-white transition-transform ${
-									(settings.semanticSearchEnabled ?? true)
-										? "translate-x-5"
-										: "translate-x-0"
-								}`}
-							/>
-						</button>
-					</div>
-				</div>
-
-				{!(settings.semanticSearchEnabled ?? true) && (
-					<div className="p-3 bg-gray-50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-800 rounded-xl text-xs text-gray-500 dark:text-gray-400 flex items-center gap-2">
-						<Sliders size={14} className="text-gray-400 shrink-0" />
-						<span>
-							Semantic search is currently disabled. Bookmarks will be filtered
-							using standard keyword matching.
-						</span>
-					</div>
-				)}
-
-				<div
-					className={`grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 transition-opacity duration-200 ${
-						!(settings.semanticSearchEnabled ?? true)
-							? "opacity-40 grayscale pointer-events-none select-none"
-							: ""
-					}`}
-				>
-					{/* Gemini Provider Option */}
-					<button
-						type="button"
-						onClick={() =>
-							setSettings({ ...settings, embeddingProvider: "gemini" })
-						}
-						className={`p-4 rounded-xl border-2 transition-all cursor-pointer text-left ${
-							(settings.embeddingProvider ?? "gemini") === "gemini"
-								? "border-purple-600 bg-purple-50/50 dark:bg-purple-950/20"
-								: "border-gray-200 dark:border-gray-700 hover:border-gray-300"
-						}`}
-					>
-						<div className="flex items-center justify-between mb-1">
-							<span className="font-semibold text-sm dark:text-white flex items-center gap-1.5">
-								<Sparkles size={16} className="text-purple-500" />
-								Cloud Gemini Embeddings
-							</span>
-							{(settings.embeddingProvider ?? "gemini") === "gemini" && (
-								<CheckCircle2 size={16} className="text-purple-600" />
-							)}
-						</div>
-						<p className="text-xs text-gray-500 dark:text-gray-400">
-							Uses <code>text-embedding-004</code> (768-dim) via your configured
-							Gemini API key. Zero local CPU or RAM load.
-						</p>
-					</button>
-
-					{/* Local ONNX Provider Option */}
-					<div
-						className={`p-4 rounded-xl border-2 transition-all text-left ${
-							settings.embeddingProvider === "local"
-								? "border-purple-600 bg-purple-50/50 dark:bg-purple-950/20"
-								: "border-gray-200 dark:border-gray-700 hover:border-gray-300"
-						}`}
-					>
-						<button
-							type="button"
-							onClick={() =>
-								setSettings({ ...settings, embeddingProvider: "local" })
-							}
-							className="w-full text-left cursor-pointer"
-						>
-							<div className="flex items-center justify-between mb-1">
-								<span className="font-semibold text-sm dark:text-white flex items-center gap-1.5">
-									<Cpu size={16} className="text-emerald-500" />
-									Local ONNX Model (all-MiniLM-L6-v2)
-								</span>
-								{settings.embeddingProvider === "local" && (
-									<CheckCircle2 size={16} className="text-purple-600" />
-								)}
-							</div>
-							<p className="text-xs text-gray-500 dark:text-gray-400">
-								Runs 100% offline via WebAssembly in browser cache (~23MB
-								quantized).
-							</p>
-						</button>
-						<div className="mt-3 flex items-center justify-between">
-							<span className="text-[11px] font-medium text-gray-500">
-								Status:{" "}
-								{settings.localModelDownloaded
-									? "✅ Ready offline"
-									: "⚠️ Not downloaded"}
-							</span>
-							<button
-								type="button"
-								onClick={() => setShowDownloadModal(true)}
-								className="px-3 py-1 bg-purple-100 hover:bg-purple-200 dark:bg-purple-900/40 dark:hover:bg-purple-900/60 text-purple-700 dark:text-purple-300 text-xs font-semibold rounded-lg transition-all flex items-center gap-1 cursor-pointer"
-							>
-								<Download size={13} />
-								{settings.localModelDownloaded
-									? "Inspect Model"
-									: "Download (23MB)"}
-							</button>
-						</div>
-					</div>
-				</div>
-
-				{/* EMBEDDING INDEXING & PROGRESS STATUS */}
-				<div
-					className={`pt-3 border-t border-gray-100 dark:border-gray-700 space-y-3 transition-opacity duration-200 ${
-						!(settings.semanticSearchEnabled ?? true)
-							? "opacity-40 grayscale pointer-events-none select-none"
-							: ""
-					}`}
-				>
-					<div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-						<div>
-							<div className="flex items-center gap-2">
-								<span className="text-xs font-bold text-gray-800 dark:text-gray-200">
-									Indexed for Semantic Search:
-								</span>
-								<span className="text-xs font-mono font-semibold px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300">
-									{embeddedCount} / {totalBookmarks} ({embeddedPercent}%)
-								</span>
-							</div>
-							<p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">
-								{isEmbeddingBatch && embeddingProgress
-									? `Generating vectors: ${embeddingProgress.current} of ${embeddingProgress.total}...`
-									: embeddedCount === totalBookmarks && totalBookmarks > 0
-										? "✅ All bookmarks have semantic vectors cached for fast conceptual search."
-										: "Generate vectors so you can search concepts even when exact keywords don't match."}
-							</p>
-						</div>
-
-						<div className="flex items-center gap-2">
-							{isEmbeddingBatch ? (
-								<button
-									type="button"
-									onClick={() => {
-										cancelEmbeddingRef.current = true;
-									}}
-									className="px-3 py-1.5 bg-red-100 hover:bg-red-200 dark:bg-red-950/40 text-red-700 dark:text-red-300 text-xs font-semibold rounded-lg transition-all cursor-pointer"
-								>
-									Stop Indexing
-								</button>
-							) : (
-								<>
-									{embeddedCount < totalBookmarks && (
-										<button
-											type="button"
-											onClick={() => handleBatchEmbed(true)}
-											className="px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold rounded-lg transition-all active:scale-95 flex items-center gap-1.5 shadow-xs cursor-pointer"
-										>
-											<Sparkles size={13} />
-											<span>
-												Index Missing ({totalBookmarks - embeddedCount})
-											</span>
-										</button>
-									)}
-									<button
-										type="button"
-										onClick={() => handleBatchEmbed(false)}
-										className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 text-xs font-semibold rounded-lg transition-all cursor-pointer"
-									>
-										Re-index All
-									</button>
-								</>
-							)}
-						</div>
-					</div>
-
-					{/* Progress bar */}
-					<div className="w-full bg-gray-100 dark:bg-gray-900 rounded-full h-2 overflow-hidden border border-gray-200 dark:border-gray-800">
-						<div
-							className="bg-purple-600 h-2 transition-all duration-150"
-							style={{
-								width:
-									isEmbeddingBatch && embeddingProgress
-										? `${Math.round((embeddingProgress.current / embeddingProgress.total) * 100)}%`
-										: `${embeddedPercent}%`,
-							}}
-						/>
-					</div>
-				</div>
-			</div>
-
-			{/* LOCAL FILE EXPORT FOR MCP CARD */}
-			<div className="bg-white dark:bg-gray-800 rounded-2xl p-6 shadow-sm border border-gray-200 dark:border-gray-700 space-y-4">
-				<div className="flex items-center gap-2 border-b border-gray-100 dark:border-gray-700 pb-3">
-					<FileJson className="text-blue-500" size={20} />
-					<h3 className="font-semibold text-lg dark:text-white">
-						Local File Export for MCP
-					</h3>
-				</div>
-				<p className="text-xs text-gray-500 dark:text-gray-400">
-					Semantic vectors never travel through Chrome's bookmark sync (they're
-					tied to a specific model and only useful on the device that generated
-					them) — this exports the full library, embeddings included, to a local
-					JSON file the MCP server can read directly via{" "}
-					<code className="bg-gray-100 dark:bg-gray-900 px-1 py-0.5 rounded">
-						BOOKMARKS_DATA_PATH
-					</code>
-					. Kept up to date automatically after the first setup.
-				</p>
-
-				{!mcpExportSupported ? (
-					<div className="p-3 bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/30 rounded-xl text-xs text-amber-800 dark:text-amber-300">
-						This browser doesn't support the File System Access API needed for
-						local file export.
-					</div>
-				) : mcpExportFileName ? (
-					<div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-						<div className="flex items-center gap-2 min-w-0">
-							<CheckCircle2 size={16} className="text-emerald-500 shrink-0" />
-							<span className="text-xs text-gray-700 dark:text-gray-300 truncate">
-								Exporting to{" "}
-								<code className="bg-gray-100 dark:bg-gray-900 px-1 py-0.5 rounded font-semibold">
-									{mcpExportFileName}
-								</code>
-							</span>
-						</div>
-						<div className="flex items-center gap-2 shrink-0">
-							<button
-								type="button"
-								onClick={exportNowToMcpFile}
-								className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/40 dark:hover:bg-blue-900/40 text-blue-700 dark:text-blue-300 text-xs font-semibold rounded-lg transition-all cursor-pointer flex items-center gap-1.5"
-							>
-								<FileJson size={13} />
-								Export Now
-							</button>
-							<button
-								type="button"
-								onClick={clearMcpExportFile}
-								className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 text-xs font-semibold rounded-lg transition-all cursor-pointer flex items-center gap-1.5"
-							>
-								<Unlink size={13} />
-								Disconnect
-							</button>
-						</div>
-					</div>
-				) : (
-					<div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-						<p className="text-[11px] text-gray-500 dark:text-gray-400">
-							Not configured yet. Pick a location you'll remember (e.g.{" "}
-							<span className="italic">Documents/ai-bookmarks-data.json</span>)
-							— that exact path is what goes into{" "}
-							<code className="bg-gray-100 dark:bg-gray-900 px-1 py-0.5 rounded">
-								BOOKMARKS_DATA_PATH
-							</code>{" "}
-							below.
-						</p>
-						<button
-							type="button"
-							onClick={pickMcpExportFile}
-							className="px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold rounded-lg transition-all active:scale-95 cursor-pointer flex items-center gap-1.5 shrink-0"
-						>
-							<FolderOpen size={13} />
-							Choose Export File
-						</button>
-					</div>
-				)}
-
-				<p className="text-[10px] text-gray-400 dark:text-gray-500 leading-relaxed">
-					If exports silently stop after a browser restart, Chrome dropped write
-					permission for the file — click "Export Now" once to re-authorize
-					(this needs a real click; the browser won't grant it to a background
-					auto-save).
-				</p>
 			</div>
 
 			{/* MCP SERVER INTEGRATION CARD */}
@@ -1437,87 +1059,6 @@ export function SettingsView() {
 					</ul>
 				</div>
 			</div>
-
-			{/* MODEL DOWNLOAD MODAL */}
-			{showDownloadModal && (
-				<div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-					<div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl max-w-md w-full p-6 shadow-xl space-y-4 animate-fade-in">
-						<div className="flex items-center gap-3">
-							<div className="w-10 h-10 rounded-xl bg-purple-100 dark:bg-purple-950/50 flex items-center justify-center text-purple-600">
-								<Cpu size={22} />
-							</div>
-							<div>
-								<h3 className="font-bold text-base dark:text-white">
-									Local Embedding Model Manager
-								</h3>
-								<p className="text-xs text-gray-500">
-									all-MiniLM-L6-v2 ONNX Model (~23 MB)
-								</p>
-							</div>
-						</div>
-
-						<div className="space-y-2 text-xs text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-gray-800/50 p-3.5 rounded-xl border border-gray-200 dark:border-gray-700">
-							<div className="flex justify-between">
-								<span className="text-gray-400">Target Cache:</span>
-								<span className="font-mono">
-									Browser IndexedDB / CacheStorage
-								</span>
-							</div>
-							<div className="flex justify-between">
-								<span className="text-gray-400">Download Size:</span>
-								<span className="font-semibold">22.8 MB</span>
-							</div>
-							<div className="flex justify-between">
-								<span className="text-gray-400">Offline Inference:</span>
-								<span className="text-emerald-600 font-semibold">
-									100% Private & Local
-								</span>
-							</div>
-						</div>
-
-						{isDownloadingModel && (
-							<div className="space-y-1.5">
-								<div className="flex justify-between text-xs">
-									<span className="text-gray-500">Downloading weights...</span>
-									<span className="font-mono font-semibold dark:text-white">
-										{downloadProgress}%
-									</span>
-								</div>
-								<div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2 overflow-hidden">
-									<div
-										className="bg-purple-600 h-2 transition-all duration-300"
-										style={{ width: `${downloadProgress}%` }}
-									/>
-								</div>
-							</div>
-						)}
-
-						<div className="flex justify-end gap-2 pt-2">
-							<button
-								type="button"
-								disabled={isDownloadingModel}
-								onClick={() => setShowDownloadModal(false)}
-								className="px-4 py-2 text-xs font-semibold text-gray-500 hover:text-gray-700 dark:text-gray-400 cursor-pointer"
-							>
-								Close
-							</button>
-							<button
-								type="button"
-								disabled={isDownloadingModel}
-								onClick={handleDownloadLocalModel}
-								className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold rounded-xl transition-all active:scale-95 flex items-center gap-1.5 cursor-pointer shadow-sm disabled:opacity-60"
-							>
-								<Download size={14} />
-								{isDownloadingModel
-									? "Downloading..."
-									: settings.localModelDownloaded
-										? "Re-verify Model"
-										: "Start Download"}
-							</button>
-						</div>
-					</div>
-				</div>
-			)}
 
 			{/* FOOTER ACTIONS */}
 			<div className="flex items-center justify-between bg-white dark:bg-gray-800 rounded-2xl p-6 shadow-sm border border-gray-200 dark:border-gray-700">

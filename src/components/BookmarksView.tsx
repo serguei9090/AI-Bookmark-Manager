@@ -4,6 +4,7 @@ import {
 	ExternalLink,
 	Folder as FolderIcon,
 	Globe,
+	Loader2,
 	Lock,
 	PlusSquare,
 	Search,
@@ -15,12 +16,8 @@ import {
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { summarizeBookmark } from "../services/aiService";
-import {
-	cosineSimilarity,
-	generateEmbedding,
-} from "../services/embeddingService";
 import { useAppContext } from "../store";
-import type { Bookmark } from "../types";
+import { AI_PROCESSING_STALE_MS, type Bookmark } from "../types";
 import { getFaviconUrl, parseDomainName } from "../utils/urlUtils";
 
 export function BookmarksView() {
@@ -38,36 +35,19 @@ export function BookmarksView() {
 		stopBulkSummarize,
 	} = useAppContext();
 	const [search, setSearch] = useState("");
-	const [semanticMode, setSemanticMode] = useState(
-		settings.semanticSearchEnabled ?? true,
-	);
-	const [queryEmbedding, setQueryEmbedding] = useState<number[] | null>(null);
-	const [isEmbeddingQuery, setIsEmbeddingQuery] = useState(false);
 	const [selectedFolderFilter, setSelectedFolderFilter] =
 		useState<string>("all");
 	const [summarizingId, setSummarizingId] = useState<string | null>(null);
 
-	// Debounce query embedding generation when semanticMode is active
+	// Forces a re-render every few seconds so a bookmark stuck mid-"processing"
+	// (its background run died without ever clearing the marker) automatically
+	// flips over to a Retry state once AI_PROCESSING_STALE_MS elapses, even if
+	// no other bookmark event fires in the meantime.
+	const [, forceTick] = useState(0);
 	useEffect(() => {
-		if (!semanticMode || !search.trim()) {
-			setQueryEmbedding(null);
-			return;
-		}
-
-		const timer = setTimeout(async () => {
-			setIsEmbeddingQuery(true);
-			try {
-				const emb = await generateEmbedding(search.trim(), settings);
-				setQueryEmbedding(emb);
-			} catch (e) {
-				console.warn("[BookmarksView] Failed embedding search query:", e);
-			} finally {
-				setIsEmbeddingQuery(false);
-			}
-		}, 400);
-
-		return () => clearTimeout(timer);
-	}, [search, semanticMode, settings]);
+		const timer = setInterval(() => forceTick((t) => t + 1), 5000);
+		return () => clearInterval(timer);
+	}, []);
 
 	// Scroll to top state & ref
 	const topRef = useRef<HTMLDivElement>(null);
@@ -214,55 +194,14 @@ export function BookmarksView() {
 
 		if (!search.trim()) return list;
 
-		const queryLower = search.toLowerCase();
+		const terms = search.toLowerCase().split(/\s+/).filter(Boolean);
 
-		// If semantic query embedding is available and semantic mode is on
-		if (semanticMode && queryEmbedding && queryEmbedding.length > 0) {
-			const scored = list.map((b) => {
-				const keywordScore =
-					b.title.toLowerCase().includes(queryLower) ||
-					b.url.toLowerCase().includes(queryLower) ||
-					b.summary.toLowerCase().includes(queryLower) ||
-					b.tags.some((t) => t.toLowerCase().includes(queryLower))
-						? 0.5
-						: 0;
-
-				let vectorScore = 0;
-				if (b.embedding && b.embedding.length === queryEmbedding.length) {
-					vectorScore = Math.max(
-						0,
-						cosineSimilarity(queryEmbedding, b.embedding),
-					);
-				}
-
-				// Combined similarity score
-				const finalScore = Math.max(keywordScore, vectorScore);
-				return { bookmark: b, score: finalScore };
-			});
-
-			return scored
-				.filter((item) => item.score > 0.15)
-				.sort((a, b) => b.score - a.score)
-				.map((item) => item.bookmark);
-		}
-
-		// Fallback to keyword match
 		return list.filter((b) => {
-			return (
-				b.title.toLowerCase().includes(queryLower) ||
-				b.url.toLowerCase().includes(queryLower) ||
-				b.summary.toLowerCase().includes(queryLower) ||
-				b.tags.some((t) => t.toLowerCase().includes(queryLower))
-			);
+			const searchableText =
+				`${b.title} ${b.url} ${b.summary} ${b.tags.join(" ")}`.toLowerCase();
+			return terms.every((term) => searchableText.includes(term));
 		});
-	}, [
-		bookmarks,
-		search,
-		selectedFolderFilter,
-		settings,
-		semanticMode,
-		queryEmbedding,
-	]);
+	}, [bookmarks, search, selectedFolderFilter, settings]);
 
 	return (
 		<div ref={topRef} className="h-full flex flex-col space-y-6 relative">
@@ -575,32 +514,8 @@ export function BookmarksView() {
 						placeholder="Search tags, friendly title, URLs, or summarized context..."
 						value={search}
 						onChange={(e) => setSearch(e.target.value)}
-						className="w-full pl-11 pr-28 py-2.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-blue-500 dark:text-white text-sm"
+						className="w-full pl-11 pr-4 py-2.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-blue-500 dark:text-white text-sm"
 					/>
-					<button
-						type="button"
-						onClick={() => setSemanticMode(!semanticMode)}
-						title={
-							semanticMode
-								? "Semantic AI Vector Search Active"
-								: "Keyword Search Active"
-						}
-						className={`absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-semibold px-2.5 py-1 rounded-lg transition-all flex items-center gap-1.5 cursor-pointer ${
-							semanticMode
-								? "bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300 border border-purple-200 dark:border-purple-800"
-								: "bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-400"
-						}`}
-					>
-						<Sparkles
-							size={12}
-							className={semanticMode ? "text-purple-500" : "text-gray-400"}
-						/>
-						{isEmbeddingQuery
-							? "Thinking..."
-							: semanticMode
-								? "AI Search"
-								: "Keyword"}
-					</button>
 				</div>
 
 				<select
@@ -682,13 +597,31 @@ export function BookmarksView() {
 													folders.find((f) => f.name.toLowerCase() === "tosort")
 														?.id ||
 													"";
-												const isFailedOrUnorganized =
-													bm.aiFailed ||
-													(settings.autoOrganizeEnabled &&
-														effectiveFolderId !== "" &&
-														bm.folderId === effectiveFolderId &&
-														!bm.summary);
-												if (!isFailedOrUnorganized) return null;
+												const isUnorganized =
+													settings.autoOrganizeEnabled &&
+													effectiveFolderId !== "" &&
+													bm.folderId === effectiveFolderId &&
+													!bm.summary;
+												if (!bm.aiFailed && !isUnorganized) return null;
+
+												const isProcessing =
+													!bm.aiFailed &&
+													!!bm.aiProcessingStartedAt &&
+													Date.now() - bm.aiProcessingStartedAt <
+														AI_PROCESSING_STALE_MS;
+
+												if (isProcessing) {
+													return (
+														<span
+															className="text-[10px] font-bold bg-blue-50 text-blue-700 dark:bg-blue-950/30 dark:text-blue-400 px-1.5 py-0.5 rounded shrink-0 flex items-center gap-1 ml-1.5"
+															title="AI Auto-Organize is processing this bookmark."
+														>
+															<Loader2 size={12} className="animate-spin" />
+															<span>Processing…</span>
+														</span>
+													);
+												}
+
 												return (
 													<button
 														type="button"

@@ -18,7 +18,8 @@ function runMcpServerTest() {
 				url: "https://react.dev/blog/react-19",
 				folderId: "f-1",
 				tags: ["react", "frontend", "javascript"],
-				summary: "A comprehensive guide to React 19 Server Components and concurrency.",
+				summary:
+					"A comprehensive guide to React 19 Server Components and concurrency.",
 				dateAdded: Date.now(),
 			},
 			{
@@ -27,7 +28,8 @@ function runMcpServerTest() {
 				url: "https://example.com/vector-rag",
 				folderId: "f-2",
 				tags: ["ai", "mlp", "rag", "mcp"],
-				summary: "Explains how to build Model Context Protocol servers with vector embeddings.",
+				summary:
+					"Explains how to build Model Context Protocol servers with vector embeddings.",
 				dateAdded: Date.now(),
 			},
 		],
@@ -36,7 +38,8 @@ function runMcpServerTest() {
 				id: "f-1",
 				parentId: null,
 				name: "React Development",
-				promptContext: "Resources and documentation related to React and Websites",
+				promptContext:
+					"Resources and documentation related to React and Websites",
 			},
 			{
 				id: "f-2",
@@ -47,9 +50,13 @@ function runMcpServerTest() {
 		],
 	};
 
-	const testFilePath = path.join(process.cwd(), "scratch", "test-bookmarks-data.json");
+	const testFilePath = path.join(
+		process.cwd(),
+		"scratch",
+		"test-bookmarks-data.json",
+	);
 
-fs.writeFileSync(testFilePath, JSON.stringify(mockData, null, 2));
+	fs.writeFileSync(testFilePath, JSON.stringify(mockData, null, 2));
 
 	// Read and filter data simulating MCP handler
 	const fetched = JSON.parse(fs.readFileSync(testFilePath, "utf-8"));
@@ -68,7 +75,9 @@ fs.writeFileSync(testFilePath, JSON.stringify(mockData, null, 2));
 		throw new Error("MCP search logic failed to find expected vector bookmark");
 	}
 
-	console.log("PASSED: MCP Server data reader and search successful without Chrome!");
+	console.log(
+		"PASSED: MCP Server data reader and search successful without Chrome!",
+	);
 }
 
 runMcpServerTest();

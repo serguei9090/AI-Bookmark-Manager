@@ -336,7 +336,7 @@ export async function summarizeBookmark(
 	bookmark: Bookmark,
 	settings: Settings,
 ): Promise<{ summary: string; tags: string[] }> {
-	if (!bookmark || !bookmark.url) {
+	if (!bookmark?.url) {
 		return { summary: "", tags: [] };
 	}
 

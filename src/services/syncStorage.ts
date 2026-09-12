@@ -17,23 +17,13 @@ export type BookmarkMetaItem = {
 	ignoredDead?: boolean;
 	aiFailed?: boolean;
 	aiError?: string;
-	embedding?: number[];
 };
 
 export type FolderMetaItem = {
 	promptContext?: string;
 };
 
-/**
- * The subset of Settings that affects how search should behave, mirrored
- * into the shadow folder so external readers (the MCP server) can honor the
- * same semantic-search on/off state the extension UI shows, without ever
- * syncing secrets like API keys through the Chrome-synced bookmark tree.
- */
-export type SearchSettingsMeta = {
-	semanticSearchEnabled?: boolean;
-	embeddingProvider?: "gemini" | "local";
-};
+export type SearchSettingsMeta = Record<string, unknown>;
 
 export type SyncPayload = {
 	version: number;
@@ -271,9 +261,27 @@ export async function saveToShadowFolder(
 	bookmarksMeta: Record<string, BookmarkMetaItem>,
 	foldersMeta: Record<string, FolderMetaItem>,
 	searchSettings?: SearchSettingsMeta,
+	immediate = false,
 ): Promise<boolean> {
 	if (pendingSaveTimer) {
 		clearTimeout(pendingSaveTimer);
+		pendingSaveTimer = null;
+	}
+
+	if (immediate) {
+		let result = false;
+		writeQueue = writeQueue
+			.then(() =>
+				executeSaveToShadowFolder(bookmarksMeta, foldersMeta, searchSettings),
+			)
+			.then((res) => {
+				result = res;
+			})
+			.catch((err) => {
+				console.error("[SyncStorage] Immediate shadow save failed:", err);
+				result = false;
+			});
+		return writeQueue.then(() => result);
 	}
 
 	return new Promise((resolve) => {
@@ -290,26 +298,6 @@ export async function saveToShadowFolder(
 	});
 }
 
-/**
- * Embeddings never leave this device via Chrome sync: they're tied to
- * whichever embedding provider/model generated them, meaningless on a
- * device that hasn't downloaded that model, and — at ~5-7KB per bookmark as
- * JSON — the reason chunk counts ballooned into the dozens once real local
- * embeddings shipped. Tags/summaries/promptContext stay small and sync
- * fine; embeddings stay in chrome.storage.local (see MCP's local JSON file
- * export instead, for anything external that wants them).
- */
-function stripEmbeddings(
-	bookmarksMeta: Record<string, BookmarkMetaItem>,
-): Record<string, BookmarkMetaItem> {
-	const stripped: Record<string, BookmarkMetaItem> = {};
-	for (const [id, meta] of Object.entries(bookmarksMeta)) {
-		const { embedding: _embedding, ...rest } = meta;
-		stripped[id] = rest;
-	}
-	return stripped;
-}
-
 async function executeSaveToShadowFolder(
 	bookmarksMeta: Record<string, BookmarkMetaItem>,
 	foldersMeta: Record<string, FolderMetaItem>,
@@ -321,7 +309,7 @@ async function executeSaveToShadowFolder(
 	const payload: SyncPayload = {
 		version: 1,
 		updatedAt: Date.now(),
-		bookmarks: stripEmbeddings(bookmarksMeta),
+		bookmarks: bookmarksMeta,
 		folders: foldersMeta,
 		searchSettings,
 	};

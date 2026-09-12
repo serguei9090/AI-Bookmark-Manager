@@ -12,12 +12,12 @@ directly, no extension required.
 
 ## Tools
 
-- **search_bookmarks** — keyword search across title/URL/summary/tags. If the
-  extension's "Semantic Search" toggle is on and bookmarks have been indexed
-  with the Local ONNX embedding provider, results are ranked by vector
-  similarity instead, so a query can match by *concept* rather than exact
-  words. Semantic scoring runs entirely locally (a small ONNX model,
-  downloaded and cached on first use) — no API key, no cloud calls.
+- **search_bookmarks** — keyword search across title/URL/summary/tags, scored
+  by how many query words match. Since this is meant to be called by an LLM
+  agent rather than typed directly, the agent can rephrase or retry with
+  synonyms itself when a query comes up empty.
+- **get_all_bookmarks** — every bookmark at once (id, title, url, tags,
+  summary, folderId), no search filtering, optionally scoped to one folder.
 - **list_folders** — the full folder hierarchy and each folder's AI prompt
   context.
 - **get_bookmark** — full details (tags, summary, dates) for one bookmark by

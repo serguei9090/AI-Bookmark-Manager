@@ -10,8 +10,18 @@ import {
 	summarizeBookmark,
 	withRetry,
 } from "./services/aiService";
-import { CHUNK_PREFIX, DUMMY_URL_PREFIX } from "./services/syncStorage";
-import type { Bookmark, Folder, Settings } from "./types";
+import {
+	CHUNK_PREFIX,
+	DUMMY_URL_PREFIX,
+	METADATA_FOLDER_NAME,
+	saveToShadowFolder,
+} from "./services/syncStorage";
+import {
+	AI_PROCESSING_STALE_MS,
+	type Bookmark,
+	type Folder,
+	type Settings,
+} from "./types";
 import { decryptSettings } from "./utils/crypto";
 import { debugLog } from "./utils/debugLog";
 
@@ -25,6 +35,7 @@ type BookmarkMeta = {
 	aiFailed?: boolean;
 	aiError?: string;
 	aiErrorAt?: number;
+	aiProcessingStartedAt?: number;
 };
 
 function log(
@@ -153,10 +164,9 @@ async function triggerBackgroundAutoOrganize(
 				rawSettings.monitoredFolderId = newFolder.id;
 				await chrome.storage.local.set({ bm_settings: rawSettings });
 
-				const metadataFolders = (storage.bm_metadata_folders || {}) as Record<
-					string,
-					{ promptContext: string }
-				>;
+				const freshFolderMeta = await getStored(["bm_metadata_folders"]);
+				const metadataFolders = (freshFolderMeta.bm_metadata_folders ||
+					{}) as Record<string, { promptContext: string }>;
 				metadataFolders[newFolder.id] = {
 					promptContext: "Folder monitored for AI Auto-Organization",
 				};
@@ -181,6 +191,23 @@ async function triggerBackgroundAutoOrganize(
 				"warn",
 				"config",
 				`Multiple folders named "${monitoredName}" exist (ids: ${sameNamedIds.join(", ")}). All are treated as monitored.`,
+				{ id, title },
+			);
+		}
+
+		// If the bookmark was created inside the shadow metadata folder (.ai_bookmark_metadata),
+		// it was placed there because Chrome's star dialog defaults to the last-modified folder.
+		// Auto-rescue it to targetMonitoredId immediately so it gets organized as intended.
+		const metadataFolder = foldersList.find(
+			(f) => f.name.toLowerCase() === METADATA_FOLDER_NAME.toLowerCase(),
+		);
+		if (folderId && metadataFolder && folderId === metadataFolder.id) {
+			await moveNode(id, targetMonitoredId);
+			folderId = targetMonitoredId;
+			await log(
+				"info",
+				"redirect",
+				`Rescued bookmark from shadow folder "${METADATA_FOLDER_NAME}" -> moved to monitored folder "${monitoredName || targetMonitoredId}"`,
 				{ id, title },
 			);
 		}
@@ -229,6 +256,31 @@ async function triggerBackgroundAutoOrganize(
 			bmObj,
 		);
 
+		// Marked before the AI call so the UI can show a "processing" spinner
+		// instead of an immediate failed/retry state. If this worker gets
+		// killed mid-run (MV3 can suspend it anytime), the marker is left
+		// behind stale — the UI treats a marker older than
+		// AI_PROCESSING_STALE_MS as a dead run and offers Retry instead of
+		// spinning forever.
+		//
+		// Re-fetches fresh rather than reusing `storage.bm_metadata_bookmarks`
+		// (read once at the top of this function): two bookmarks organized
+		// concurrently would otherwise each write back a copy of that same
+		// early snapshot, and whichever finishes last would silently erase
+		// the other's result.
+		{
+			const fresh = await getStored(["bm_metadata_bookmarks"]);
+			const currentMeta = (fresh.bm_metadata_bookmarks || {}) as Record<
+				string,
+				BookmarkMeta
+			>;
+			currentMeta[id] = {
+				...currentMeta[id],
+				aiProcessingStartedAt: Date.now(),
+			};
+			await chrome.storage.local.set({ bm_metadata_bookmarks: currentMeta });
+		}
+
 		const aiResult = await withRetry(
 			() => summarizeBookmark(bmObj, settings),
 			3,
@@ -244,7 +296,42 @@ async function triggerBackgroundAutoOrganize(
 		const summary = aiResult.summary || "";
 		const tags = aiResult.tags || [];
 
-		const aiFolders = (storage.bm_blueprint_folders || []) as Folder[];
+		let aiFolders = (storage.bm_blueprint_folders || []) as Folder[];
+		if (aiFolders.length === 0) {
+			const metaFolders = (storage.bm_metadata_folders || {}) as Record<
+				string,
+				{ promptContext?: string }
+			>;
+			aiFolders = foldersList
+				.filter((f) => {
+					const lower = f.name.toLowerCase();
+					return (
+						f.id !== targetMonitoredId &&
+						!sameNamedIds.includes(f.id) &&
+						lower !== METADATA_FOLDER_NAME.toLowerCase() &&
+						f.name !== "Bookmarks Bar" &&
+						f.name !== "Other Bookmarks" &&
+						f.name !== "Mobile Bookmarks"
+					);
+				})
+				.map((f) => ({
+					id: f.id,
+					parentId: null,
+					name: f.name,
+					promptContext: metaFolders[f.id]?.promptContext || "",
+				}));
+
+			if (aiFolders.length > 0) {
+				await chrome.storage.local.set({ bm_blueprint_folders: aiFolders });
+				await log(
+					"info",
+					"config",
+					`Initialized blueprint folders from live bookmarks tree: found ${aiFolders.length} categories`,
+					bmObj,
+				);
+			}
+		}
+
 		await log(
 			"info",
 			"summarize",
@@ -285,11 +372,9 @@ async function triggerBackgroundAutoOrganize(
 						parentId: "1",
 						title: aiFolder.name,
 					});
-					destRealFolderId = createdFolder.id;
-					const metadataFolders = (storage.bm_metadata_folders || {}) as Record<
-						string,
-						{ promptContext: string }
-					>;
+					const freshFoldersStorage = await getStored(["bm_metadata_folders"]);
+					const metadataFolders = (freshFoldersStorage.bm_metadata_folders ||
+						{}) as Record<string, { promptContext: string }>;
 					metadataFolders[createdFolder.id] = {
 						promptContext: aiFolder.promptContext || "",
 					};
@@ -300,10 +385,14 @@ async function triggerBackgroundAutoOrganize(
 			}
 		}
 
-		const metadataBookmarks = (storage.bm_metadata_bookmarks || {}) as Record<
-			string,
-			BookmarkMeta
-		>;
+		// Re-fetched fresh, not reused from the top-of-function `storage`
+		// snapshot: the AI calls above can take up to a couple minutes across
+		// retries, and writing back that stale snapshot here would silently
+		// erase any other bookmark organized (by this worker or the app) in
+		// the meantime.
+		const freshMetaStorage = await getStored(["bm_metadata_bookmarks"]);
+		const metadataBookmarks = (freshMetaStorage.bm_metadata_bookmarks ||
+			{}) as Record<string, BookmarkMeta>;
 		metadataBookmarks[id] = {
 			tags,
 			summary,
@@ -315,6 +404,24 @@ async function triggerBackgroundAutoOrganize(
 		await chrome.storage.local.set({
 			bm_metadata_bookmarks: metadataBookmarks,
 		});
+
+		// Immediately sync tags, summary, and metadata to the shadow folder so cross-device sync stays fresh
+		try {
+			const freshFoldersStorage = await getStored(["bm_metadata_folders"]);
+			const metadataFolders = (freshFoldersStorage.bm_metadata_folders ||
+				{}) as Record<string, { promptContext?: string }>;
+			await saveToShadowFolder(
+				metadataBookmarks,
+				metadataFolders,
+				undefined,
+				true,
+			);
+		} catch (shadowErr) {
+			console.error(
+				"[background] Failed syncing metadata to shadow folder:",
+				shadowErr,
+			);
+		}
 
 		if (destRealFolderId) {
 			await moveNode(id, destRealFolderId);
@@ -344,6 +451,7 @@ async function triggerBackgroundAutoOrganize(
 				aiFailed: true,
 				aiError: errMsg,
 				aiErrorAt: Date.now(),
+				aiProcessingStartedAt: undefined,
 			};
 			await chrome.storage.local.set({
 				bm_metadata_bookmarks: metadataBookmarks,
@@ -585,9 +693,20 @@ async function updateExtensionBadge() {
 				bm.folderId !== undefined &&
 				monitoredIds.has(bm.folderId) &&
 				!meta.summary;
-			if (meta.aiFailed || isUnorganized) {
-				failedCount++;
-			}
+			if (!(meta.aiFailed || isUnorganized)) continue;
+
+			// Don't count a bookmark that's genuinely still being processed
+			// (has a fresh aiProcessingStartedAt marker) as failed — mirrors the
+			// same distinction the popup/dashboard UI makes, so the toolbar
+			// badge doesn't flash a false failure count while auto-organize is
+			// simply still running.
+			const isProcessing =
+				!meta.aiFailed &&
+				!!meta.aiProcessingStartedAt &&
+				Date.now() - meta.aiProcessingStartedAt < AI_PROCESSING_STALE_MS;
+			if (isProcessing) continue;
+
+			failedCount++;
 		}
 
 		if (failedCount > 0) {

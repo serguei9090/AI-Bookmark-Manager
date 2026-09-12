@@ -7,6 +7,7 @@ import {
 	Folder,
 	Globe,
 	LayoutGrid,
+	Loader2,
 	Moon,
 	RefreshCw,
 	Search,
@@ -17,13 +18,19 @@ import {
 } from "lucide-react";
 import React, { useEffect, useMemo, useState } from "react";
 import { fetchModels, testConnection } from "../services/aiService";
-import {
-	cosineSimilarity,
-	generateEmbedding,
-} from "../services/embeddingService";
 import { useAppContext } from "../store";
-import type { AIProvider, Settings as SettingsType } from "../types";
+import {
+	AI_PROCESSING_STALE_MS,
+	type AIProvider,
+	type Bookmark,
+	type Settings as SettingsType,
+} from "../types";
 import { getFaviconUrl, parseDomainName } from "../utils/urlUtils";
+
+const isBookmarkProcessing = (b: Bookmark) =>
+	!b.aiFailed &&
+	!!b.aiProcessingStartedAt &&
+	Date.now() - b.aiProcessingStartedAt < AI_PROCESSING_STALE_MS;
 
 export function SimplePopupView() {
 	const {
@@ -40,6 +47,15 @@ export function SimplePopupView() {
 		y: number;
 		bookmarkId: string;
 	} | null>(null);
+
+	// Forces a re-render every few seconds so a bookmark stuck mid-"processing"
+	// (background run died without ever clearing the marker) automatically
+	// flips over to a failed/retry state once AI_PROCESSING_STALE_MS elapses.
+	const [, forceTick] = useState(0);
+	useEffect(() => {
+		const timer = setInterval(() => forceTick((t) => t + 1), 5000);
+		return () => clearInterval(timer);
+	}, []);
 
 	// Chrome's native right-click menu (Inspect, extensions, etc.) can't be
 	// extended from a page, so this renders our own to add a Delete action.
@@ -61,28 +77,6 @@ export function SimplePopupView() {
 			window.removeEventListener("keydown", onKeyDown);
 		};
 	}, [contextMenu]);
-	const semanticMode = settings.semanticSearchEnabled ?? true;
-	const [queryEmbedding, setQueryEmbedding] = useState<number[] | null>(null);
-
-	// Mirrors BookmarksView's debounced query embedding so the popup's search
-	// box respects the same semantic-search toggle as the full dashboard.
-	useEffect(() => {
-		if (!semanticMode || !searchQuery.trim()) {
-			setQueryEmbedding(null);
-			return;
-		}
-
-		const timer = setTimeout(async () => {
-			try {
-				const emb = await generateEmbedding(searchQuery.trim(), settings);
-				setQueryEmbedding(emb);
-			} catch (e) {
-				console.warn("[SimplePopupView] Failed embedding search query:", e);
-			}
-		}, 400);
-
-		return () => clearTimeout(timer);
-	}, [searchQuery, semanticMode, settings]);
 	const [showSettings, setShowSettings] = useState(false);
 	const [localProvider, setLocalProvider] = useState<AIProvider>("gemini");
 	const [localUrl, setLocalUrl] = useState("");
@@ -202,7 +196,7 @@ export function SimplePopupView() {
 
 	const activeUrl = localUrl || defaultUrl;
 
-	const failedBookmarks = useMemo(() => {
+	const { failedBookmarks, processingBookmarks } = useMemo(() => {
 		const targetFolderId = showSettings
 			? localMonitoredFolderId
 			: settings.monitoredFolderId || "";
@@ -214,14 +208,18 @@ export function SimplePopupView() {
 		const enabled = showSettings
 			? localAutoOrganize
 			: settings.autoOrganizeEnabled || false;
-		if (!enabled) return [];
-		return bookmarks.filter(
+		if (!enabled) return { failedBookmarks: [], processingBookmarks: [] };
+		const unorganized = bookmarks.filter(
 			(b) =>
 				b.aiFailed ||
 				(effectiveFolderId !== "" &&
 					b.folderId === effectiveFolderId &&
 					!b.summary),
 		);
+		return {
+			failedBookmarks: unorganized.filter((b) => !isBookmarkProcessing(b)),
+			processingBookmarks: unorganized.filter(isBookmarkProcessing),
+		};
 	}, [
 		bookmarks,
 		folders,
@@ -240,36 +238,14 @@ export function SimplePopupView() {
 				.slice(0, 6);
 		}
 
-		const queryLower = searchQuery.toLowerCase();
-		const keywordMatch = (b: (typeof bookmarks)[number]) =>
-			b.title.toLowerCase().includes(queryLower) ||
-			b.url.toLowerCase().includes(queryLower) ||
-			b.summary.toLowerCase().includes(queryLower) ||
-			b.tags.some((t) => t.toLowerCase().includes(queryLower));
+		const terms = searchQuery.toLowerCase().split(/\s+/).filter(Boolean);
 
-		if (semanticMode && queryEmbedding && queryEmbedding.length > 0) {
-			const scored = bookmarks.map((b) => {
-				const keywordScore = keywordMatch(b) ? 0.5 : 0;
-				let vectorScore = 0;
-				if (b.embedding && b.embedding.length === queryEmbedding.length) {
-					vectorScore = Math.max(
-						0,
-						cosineSimilarity(queryEmbedding, b.embedding),
-					);
-				}
-				return { bookmark: b, score: Math.max(keywordScore, vectorScore) };
-			});
-
-			return scored
-				.filter((item) => item.score > 0.15)
-				.sort((a, b) => b.score - a.score)
-				.map((item) => item.bookmark);
-		}
-
-		// Fallback to plain keyword match: semantic mode off, or the query
-		// embedding isn't ready yet (still debouncing, no provider configured).
-		return bookmarks.filter(keywordMatch);
-	}, [bookmarks, searchQuery, semanticMode, queryEmbedding]);
+		return bookmarks.filter((b) => {
+			const text =
+				`${b.title} ${b.url} ${b.summary} ${b.tags.join(" ")}`.toLowerCase();
+			return terms.every((term) => text.includes(term));
+		});
+	}, [bookmarks, searchQuery]);
 
 	const actualFailedCount = useMemo(() => {
 		return bookmarks.filter((b) => b.aiFailed).length;
@@ -710,6 +686,14 @@ export function SimplePopupView() {
 									</div>
 								)}
 
+								{/* Processing indicator in popup settings */}
+								{localAutoOrganize && processingBookmarks.length > 0 && (
+									<div className="pt-2 flex items-center gap-1.5 text-[10px] font-bold text-blue-600 dark:text-blue-400">
+										<Loader2 size={11} className="animate-spin" />
+										AI Auto-Organize processing ({processingBookmarks.length})
+									</div>
+								)}
+
 								{/* Failed retry panel in popup settings */}
 								{localAutoOrganize && failedBookmarks.length > 0 && (
 									<div className="pt-2 border-t border-gray-200 dark:border-gray-800 space-y-1.5">
@@ -927,13 +911,27 @@ export function SimplePopupView() {
 													folders.find((f) => f.name.toLowerCase() === "tosort")
 														?.id ||
 													"";
-												const isFailedOrUnorganized =
-													bm.aiFailed ||
-													(settings.autoOrganizeEnabled &&
-														effectiveFolderId !== "" &&
-														bm.folderId === effectiveFolderId &&
-														!bm.summary);
-												if (!isFailedOrUnorganized) return null;
+												const isUnorganized =
+													settings.autoOrganizeEnabled &&
+													effectiveFolderId !== "" &&
+													bm.folderId === effectiveFolderId &&
+													!bm.summary;
+												if (!bm.aiFailed && !isUnorganized) return null;
+
+												if (isBookmarkProcessing(bm)) {
+													return (
+														<div
+															className="flex items-center gap-1 shrink-0 ml-1.5 text-blue-600 dark:text-blue-400"
+															title="AI Auto-Organize is processing this bookmark"
+														>
+															<Loader2 size={12} className="animate-spin" />
+															<span className="text-[9px] font-bold">
+																Processing…
+															</span>
+														</div>
+													);
+												}
+
 												return (
 													<div className="flex items-center gap-1.5 shrink-0 ml-1.5">
 														<AlertCircle
@@ -988,7 +986,7 @@ export function SimplePopupView() {
 				<div className="border-t border-gray-200 dark:border-gray-800 pt-3 mt-4 flex items-center justify-center flex-shrink-0">
 					<button
 						type="button"
-						onClick={handleOpenDashboard}
+						onClick={() => handleOpenDashboard()}
 						className="flex items-center justify-center gap-1 text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 transition-colors cursor-pointer"
 					>
 						<LayoutGrid size={12} />

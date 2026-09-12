@@ -11,13 +11,6 @@ import {
 	withRetry,
 } from "./services/aiService";
 import {
-	clearExportFile,
-	getExportFileName,
-	isFileExportSupported,
-	pickExportFile,
-	writeExportFile,
-} from "./services/fileExport";
-import {
 	type BookmarkMetaItem,
 	type FolderMetaItem,
 	getCachedMetadataFolderId,
@@ -26,7 +19,6 @@ import {
 	loadFromShadowFolder,
 	METADATA_FOLDER_NAME,
 	migrateLegacyMetadataIfNeeded,
-	type SearchSettingsMeta,
 	saveToShadowFolder,
 } from "./services/syncStorage";
 import type {
@@ -71,9 +63,6 @@ const initialSettings: Settings = {
 	autoOrganizeEnabled: false,
 	monitoredFolderId: "",
 	apiRequestsPerMinute: 15,
-	embeddingProvider: "gemini",
-	localModelDownloaded: false,
-	semanticSearchEnabled: true,
 };
 
 // Chrome-protected root bookmark node IDs — never modify these directly
@@ -167,16 +156,7 @@ const setStorageItem = async (key: string, value: unknown): Promise<void> => {
 						: (await getStorageItem<Record<string, FolderMetaItem>>(
 								"bm_metadata_folders",
 							)) || {};
-				const settingsSource =
-					key === "bm_settings"
-						? (value as Partial<Settings>)
-						: (await getStorageItem<Partial<Settings>>("bm_settings")) || {};
-				const searchSettings: SearchSettingsMeta = {
-					semanticSearchEnabled: settingsSource.semanticSearchEnabled,
-					embeddingProvider: settingsSource.embeddingProvider,
-				};
-
-				saveToShadowFolder(bmsMeta, folsMeta, searchSettings).catch((err) => {
+				saveToShadowFolder(bmsMeta, folsMeta).catch((err) => {
 					console.warn("[SyncStorage] Background shadow save error:", err);
 				});
 			} catch (e) {
@@ -241,11 +221,6 @@ type AppContextType = {
 	bulkProgress: { done: number; total: number };
 	handleBulkSummarize: (mode: "unsummarized" | "all") => Promise<void>;
 	stopBulkSummarize: () => void;
-	mcpExportFileName: string | null;
-	mcpExportSupported: boolean;
-	pickMcpExportFile: () => Promise<void>;
-	clearMcpExportFile: () => Promise<void>;
-	exportNowToMcpFile: () => Promise<void>;
 };
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -345,9 +320,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 			try {
 				// 1. Instantly read local storage metadata cache (~1-2ms)
 				const localBookmarksMeta =
-					(await getStorageItem<Record<string, BookmarkMetaItem>>(
-						"bm_metadata_bookmarks",
-					)) || {};
+					(await getStorageItem<
+						Record<
+							string,
+							BookmarkMetaItem & { aiProcessingStartedAt?: number }
+						>
+					>("bm_metadata_bookmarks")) || {};
 				const localFoldersMeta =
 					(await getStorageItem<Record<string, FolderMetaItem>>(
 						"bm_metadata_folders",
@@ -392,7 +370,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 									ignoredDead: meta.ignoredDead || false,
 									aiFailed: meta.aiFailed || false,
 									aiError: meta.aiError || "",
-									embedding: meta.embedding,
+									aiProcessingStartedAt: meta.aiProcessingStartedAt,
 								});
 							}
 						}
@@ -472,7 +450,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 										ignoredDead: meta.ignoredDead ?? bm.ignoredDead,
 										aiFailed: meta.aiFailed ?? bm.aiFailed,
 										aiError: meta.aiError ?? bm.aiError,
-										embedding: meta.embedding ?? bm.embedding,
 									};
 								}),
 							);
@@ -520,6 +497,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 					ignoredDead: meta.ignoredDead || bm.ignoredDead || false,
 					aiFailed: meta.aiFailed || bm.aiFailed || false,
 					aiError: meta.aiError || bm.aiError || "",
+					aiProcessingStartedAt: meta.aiProcessingStartedAt,
 				};
 			});
 
@@ -757,8 +735,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 					updates.tags !== undefined ||
 					updates.summary !== undefined ||
 					updates.manuallyAssigned !== undefined ||
-					updates.ignoredDead !== undefined ||
-					updates.embedding !== undefined
+					updates.ignoredDead !== undefined
 				) {
 					const metadataPromise = getStorageItem("bm_metadata_bookmarks").then(
 						(currentMeta) => {
@@ -780,10 +757,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 									updates.ignoredDead !== undefined
 										? updates.ignoredDead
 										: meta[id]?.ignoredDead || false,
-								embedding:
-									updates.embedding !== undefined
-										? updates.embedding
-										: meta[id]?.embedding,
 							};
 							return setStorageItem("bm_metadata_bookmarks", meta);
 						},
@@ -905,92 +878,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 		bulkAbortRef.current = true;
 		setIsBulkSummarizing(false);
 	}, []);
-
-	// Local file export for MCP: embeddings deliberately never go through
-	// syncStorage's Chrome-bookmark-sync channel (see stripEmbeddings there),
-	// so this is the only path that gets them to an external process like the
-	// MCP server. See src/services/fileExport.ts for why this needs an
-	// explicit, user-picked file rather than a fixed path.
-	const [mcpExportFileName, setMcpExportFileName] = useState<string | null>(
-		null,
-	);
-	const mcpExportSupported = isFileExportSupported();
-
-	useEffect(() => {
-		getExportFileName().then(setMcpExportFileName);
-	}, []);
-
-	const pickMcpExportFile = useCallback(async () => {
-		const result = await pickExportFile();
-		if (result.ok) {
-			const name = await getExportFileName();
-			setMcpExportFileName(name);
-			addToast(`MCP export file set: ${name}`, "success");
-		} else if (result.error) {
-			addToast(`Couldn't set export file: ${result.error}`, "error");
-		}
-	}, [addToast]);
-
-	const clearMcpExportFile = useCallback(async () => {
-		await clearExportFile();
-		setMcpExportFileName(null);
-		addToast("MCP export file disconnected.", "info");
-	}, [addToast]);
-
-	const exportNowToMcpFile = useCallback(async () => {
-		const result = await writeExportFile({
-			bookmarks,
-			folders,
-			searchSettings: {
-				semanticSearchEnabled: settings.semanticSearchEnabled,
-				embeddingProvider: settings.embeddingProvider,
-			},
-		});
-		if (result.ok) {
-			addToast("Exported to MCP file.", "success");
-		} else {
-			addToast(
-				`MCP export failed: ${result.error ?? "unknown error"}`,
-				"error",
-			);
-		}
-	}, [
-		bookmarks,
-		folders,
-		settings.semanticSearchEnabled,
-		settings.embeddingProvider,
-		addToast,
-	]);
-
-	// Auto-export on change, once a file has been picked. Debounced the same
-	// way as the shadow-folder sync, but entirely independent of it.
-	useEffect(() => {
-		if (!mcpExportFileName) return;
-		const timer = setTimeout(async () => {
-			const result = await writeExportFile({
-				bookmarks,
-				folders,
-				searchSettings: {
-					semanticSearchEnabled: settings.semanticSearchEnabled,
-					embeddingProvider: settings.embeddingProvider,
-				},
-			});
-			if (!result.ok && result.needsReauth) {
-				addToast(
-					'MCP export needs re-authorization — click "Export Now" in Settings.',
-					"warning",
-				);
-			}
-		}, 1500);
-		return () => clearTimeout(timer);
-	}, [
-		bookmarks,
-		folders,
-		settings.semanticSearchEnabled,
-		settings.embeddingProvider,
-		mcpExportFileName,
-		addToast,
-	]);
 
 	const deleteBookmark = (id: string) => {
 		const bm = bookmarks.find((b) => b.id === id);
@@ -1897,6 +1784,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 					message: `Auto-organize started (provider=${settings.provider}, model=${settings.model}, categories=${aiFolders.length})`,
 				});
 
+				// Marked before the AI call so the UI can show a "processing"
+				// spinner instead of jumping straight to a failed/retry state.
+				await getStorageItem("bm_metadata_bookmarks").then((currentMeta) => {
+					const meta = (currentMeta as Record<string, unknown>) || {};
+					meta[id] = {
+						...(meta[id] as object),
+						aiProcessingStartedAt: Date.now(),
+					};
+					return setStorageItem("bm_metadata_bookmarks", meta);
+				});
+				setBookmarks((prev) =>
+					prev.map((b) =>
+						b.id === id ? { ...b, aiProcessingStartedAt: Date.now() } : b,
+					),
+				);
+
 				const aiResult = await withRetry(
 					() => summarizeBookmark(bmObj, settings),
 					3,
@@ -2024,6 +1927,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 												folderId: destRealFolderId,
 												aiFailed: false,
 												aiError: "",
+												aiProcessingStartedAt: undefined,
 											}
 										: b,
 								),
@@ -2069,6 +1973,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 							aiFailed: true,
 							aiError: errMsg,
 							aiErrorAt: Date.now(),
+							aiProcessingStartedAt: undefined,
 						};
 						setStorageItem("bm_metadata_bookmarks", meta).then(() => {
 							loadData();
@@ -2082,11 +1987,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 							aiFailed: true,
 							aiError: errMsg,
 							aiErrorAt: Date.now(),
+							aiProcessingStartedAt: undefined,
 						};
 						setStorageItem("bm_metadata_bookmarks", meta).then(() => {
 							setBookmarks((prev) =>
 								prev.map((b) =>
-									b.id === id ? { ...b, aiFailed: true, aiError: errMsg } : b,
+									b.id === id
+										? {
+												...b,
+												aiFailed: true,
+												aiError: errMsg,
+												aiProcessingStartedAt: undefined,
+											}
+										: b,
 								),
 							);
 						});
@@ -2158,6 +2071,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 						if (saved) setAiFolders(saved);
 					});
 				}
+
+				// Picks up the background service worker's direct metadata writes
+				// (processing-started marker, and completions that don't also move
+				// the bookmark) while this page is open, so state updates live
+				// instead of waiting for the next full reload.
+				//
+				// Applies changes.newValue directly to state rather than calling
+				// loadData(): loadData's own shadow-sync step unconditionally
+				// rewrites bm_metadata_bookmarks whenever synced data exists
+				// (src/store.tsx's shadow-folder merge block), so reacting to
+				// this change by calling loadData() would trigger another
+				// bm_metadata_bookmarks write, which fires this listener again —
+				// an infinite loop. A plain setState can't write to storage, so
+				// it can't feed back into itself.
+				if (changes.bm_metadata_bookmarks && !isReconcilingRef.current) {
+					const newMeta = changes.bm_metadata_bookmarks.newValue as
+						| Record<
+								string,
+								BookmarkMetaItem & { aiProcessingStartedAt?: number }
+						  >
+						| undefined;
+					if (newMeta) {
+						setBookmarks((prev) =>
+							prev.map((bm) => {
+								const meta = newMeta[bm.id];
+								if (!meta) return bm;
+								return {
+									...bm,
+									tags: meta.tags ?? bm.tags,
+									summary: meta.summary ?? bm.summary,
+									manuallyAssigned:
+										meta.manuallyAssigned ?? bm.manuallyAssigned,
+									ignoredDead: meta.ignoredDead ?? bm.ignoredDead,
+									aiFailed: meta.aiFailed ?? false,
+									aiError: meta.aiError ?? "",
+									aiProcessingStartedAt: meta.aiProcessingStartedAt,
+								};
+							}),
+						);
+					}
+				}
 			};
 
 			chrome.bookmarks.onRemoved.addListener(handleRemoved);
@@ -2223,11 +2177,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 				bulkProgress,
 				handleBulkSummarize,
 				stopBulkSummarize,
-				mcpExportFileName,
-				mcpExportSupported,
-				pickMcpExportFile,
-				clearMcpExportFile,
-				exportNowToMcpFile,
 			}}
 		>
 			{children}

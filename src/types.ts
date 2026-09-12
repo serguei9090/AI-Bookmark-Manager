@@ -12,9 +12,20 @@ export type Bookmark = {
 	aiFailed?: boolean;
 	/** Last AI failure message, kept so failures are diagnosable after the fact. */
 	aiError?: string;
-	/** Vector embedding representation (e.g., 384 dimensions) */
-	embedding?: number[];
+	/** Set when auto-organize starts, cleared when it finishes (success or
+	 * failure). Lets the UI show a "processing" spinner instead of jumping
+	 * straight to a failed/retry state while a run is genuinely in flight —
+	 * and, if it's stale past AI_PROCESSING_STALE_MS, tells the UI the run
+	 * silently died (e.g. the service worker got killed mid-fetch) so it can
+	 * fall back to offering Retry instead of spinning forever. */
+	aiProcessingStartedAt?: number;
 };
+
+/** How long a bookmark can sit with `aiProcessingStartedAt` set before the UI
+ * gives up waiting and treats it as stalled (offers Retry) instead of still
+ * spinning. Auto-organize normally finishes in a few seconds; this only
+ * kicks in when the run died without ever clearing the marker. */
+export const AI_PROCESSING_STALE_MS = 90_000;
 
 export type Folder = {
 	id: string;
@@ -24,7 +35,6 @@ export type Folder = {
 };
 
 export type AIProvider = "openai" | "gemini" | "ollama" | "lmstudio" | "custom";
-export type EmbeddingProvider = "gemini" | "local";
 
 export type Settings = {
 	provider: AIProvider;
@@ -49,9 +59,6 @@ export type Settings = {
 	autoOrganizeEnabled?: boolean;
 	monitoredFolderId?: string;
 	apiRequestsPerMinute?: number;
-	embeddingProvider?: EmbeddingProvider;
-	localModelDownloaded?: boolean;
-	semanticSearchEnabled?: boolean;
 };
 
 export type Proposal = {
