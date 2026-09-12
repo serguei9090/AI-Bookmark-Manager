@@ -69,16 +69,19 @@ export function reassembleChunks(
 	if (chunks.length === 0) return null;
 
 	// Guard against a torn read: executeSaveToShadowFolder deletes the old
-	// chunk set and recreates it one bookmark.create() call at a time, so a
-	// read landing mid-write (another tab, another device's sync, or an
-	// overlapping save) can see a mix of two different writes' chunks. Only
-	// reconstruct from a complete, self-consistent set — every chunk agreeing
-	// on the same total, and every index 0..total-1 present exactly once.
+	// chunk set and recreates it (concurrently, but still not atomically), so
+	// a read landing mid-write (another tab, another device's sync, or the
+	// popup closing mid-save) can see a mix of two different writes' chunks.
+	// Only reconstruct from a complete, self-consistent set — every chunk
+	// agreeing on the same total, and every index 0..total-1 present exactly
+	// once. This is expected and self-healing (the next successful write
+	// replaces the whole set), so it's logged quietly rather than as a
+	// warning/error — it isn't something the user needs to act on.
 	const total = chunks[0].total;
 	const seen = new Set<number>();
 	for (const c of chunks) {
 		if (c.total !== total) {
-			console.warn(
+			console.debug(
 				"[SyncStorage] Skipping reassembly: chunks disagree on total (torn read)",
 			);
 			return null;
@@ -86,7 +89,7 @@ export function reassembleChunks(
 		seen.add(c.index);
 	}
 	if (seen.size !== total) {
-		console.warn(
+		console.debug(
 			`[SyncStorage] Skipping reassembly: expected ${total} chunks, saw ${seen.size} distinct indices (torn read)`,
 		);
 		return null;
@@ -198,14 +201,13 @@ export async function getOrCreateMetadataFolder(): Promise<string | null> {
 	});
 }
 
-export async function loadFromShadowFolder(): Promise<SyncPayload | null> {
-	const folderId = await getOrCreateMetadataFolder();
-	if (!folderId) return null;
-
+function readShadowFolderOnce(
+	folderId: string,
+): Promise<{ payload: SyncPayload | null; hadChunks: boolean }> {
 	return new Promise((resolve) => {
 		chrome.bookmarks.getChildren(folderId, (children) => {
 			if (!children || children.length === 0) {
-				resolve(null);
+				resolve({ payload: null, hadChunks: false });
 				return;
 			}
 
@@ -231,9 +233,28 @@ export async function loadFromShadowFolder(): Promise<SyncPayload | null> {
 				}
 			}
 
-			resolve(reassembleChunks(chunkData));
+			resolve({
+				payload: reassembleChunks(chunkData),
+				hadChunks: chunkData.length > 0,
+			});
 		});
 	});
+}
+
+export async function loadFromShadowFolder(): Promise<SyncPayload | null> {
+	const folderId = await getOrCreateMetadataFolder();
+	if (!folderId) return null;
+
+	const first = await readShadowFolderOnce(folderId);
+	if (first.payload || !first.hadChunks) return first.payload;
+
+	// Chunks were present but didn't reassemble into a complete set — likely
+	// caught an in-flight write. That write (this page's own queue, another
+	// tab, or another device's sync) usually finishes within a couple hundred
+	// ms, so one quick retry resolves most torn reads without the caller ever
+	// seeing a gap.
+	await new Promise((r) => setTimeout(r, 300));
+	return (await readShadowFolderOnce(folderId)).payload;
 }
 
 let pendingSaveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -295,21 +316,32 @@ async function executeSaveToShadowFolder(
 					c.title?.startsWith(CHUNK_PREFIX),
 				);
 
-				for (const child of toRemove) {
-					await new Promise<void>((res) => {
-						chrome.bookmarks.remove(child.id, () => res());
-					});
-				}
+				// Each chrome.bookmarks call is a real round-trip; awaiting them
+				// one at a time turned a large embedded library (many chunks) into
+				// a multi-minute freeze. Nothing here has an ordering dependency
+				// within a phase (every chunk carries its own index/total), so
+				// firing each phase concurrently is safe and cuts wall-clock time
+				// from O(chunks × latency) to roughly O(latency).
+				await Promise.all(
+					toRemove.map(
+						(child) =>
+							new Promise<void>((res) => {
+								chrome.bookmarks.remove(child.id, () => res());
+							}),
+					),
+				);
 
-				for (let i = 0; i < rawChunks.length; i++) {
-					const title = `${CHUNK_PREFIX}${i}_${rawChunks.length}:::${rawChunks[i]}`;
-					const url = `${DUMMY_URL_PREFIX}${i}`;
-					await new Promise<void>((res) => {
-						chrome.bookmarks.create({ parentId: folderId, title, url }, () =>
-							res(),
-						);
-					});
-				}
+				await Promise.all(
+					rawChunks.map((chunk, i) => {
+						const title = `${CHUNK_PREFIX}${i}_${rawChunks.length}:::${chunk}`;
+						const url = `${DUMMY_URL_PREFIX}${i}`;
+						return new Promise<void>((res) => {
+							chrome.bookmarks.create({ parentId: folderId, title, url }, () =>
+								res(),
+							);
+						});
+					}),
+				);
 
 				resolve(true);
 			});
