@@ -4,11 +4,14 @@ import {
 	Copy,
 	Cpu,
 	Download,
+	FileJson,
+	FolderOpen,
 	RefreshCw,
 	Server,
 	Settings as SettingsIcon,
 	Sliders,
 	Sparkles,
+	Unlink,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { fetchModels, testConnection } from "../services/aiService";
@@ -35,6 +38,11 @@ export function SettingsView() {
 		triggerAutoOrganize,
 		updateBookmark,
 		addToast,
+		mcpExportFileName,
+		mcpExportSupported,
+		pickMcpExportFile,
+		clearMcpExportFile,
+		exportNowToMcpFile,
 	} = useAppContext();
 	const [localSaving, setLocalSaving] = useState(false);
 	const [isFetching, setIsFetching] = useState(false);
@@ -1193,6 +1201,90 @@ export function SettingsView() {
 						/>
 					</div>
 				</div>
+			</div>
+
+			{/* LOCAL FILE EXPORT FOR MCP CARD */}
+			<div className="bg-white dark:bg-gray-800 rounded-2xl p-6 shadow-sm border border-gray-200 dark:border-gray-700 space-y-4">
+				<div className="flex items-center gap-2 border-b border-gray-100 dark:border-gray-700 pb-3">
+					<FileJson className="text-blue-500" size={20} />
+					<h3 className="font-semibold text-lg dark:text-white">
+						Local File Export for MCP
+					</h3>
+				</div>
+				<p className="text-xs text-gray-500 dark:text-gray-400">
+					Semantic vectors never travel through Chrome's bookmark sync (they're
+					tied to a specific model and only useful on the device that generated
+					them) — this exports the full library, embeddings included, to a local
+					JSON file the MCP server can read directly via{" "}
+					<code className="bg-gray-100 dark:bg-gray-900 px-1 py-0.5 rounded">
+						BOOKMARKS_DATA_PATH
+					</code>
+					. Kept up to date automatically after the first setup.
+				</p>
+
+				{!mcpExportSupported ? (
+					<div className="p-3 bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/30 rounded-xl text-xs text-amber-800 dark:text-amber-300">
+						This browser doesn't support the File System Access API needed for
+						local file export.
+					</div>
+				) : mcpExportFileName ? (
+					<div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+						<div className="flex items-center gap-2 min-w-0">
+							<CheckCircle2 size={16} className="text-emerald-500 shrink-0" />
+							<span className="text-xs text-gray-700 dark:text-gray-300 truncate">
+								Exporting to{" "}
+								<code className="bg-gray-100 dark:bg-gray-900 px-1 py-0.5 rounded font-semibold">
+									{mcpExportFileName}
+								</code>
+							</span>
+						</div>
+						<div className="flex items-center gap-2 shrink-0">
+							<button
+								type="button"
+								onClick={exportNowToMcpFile}
+								className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/40 dark:hover:bg-blue-900/40 text-blue-700 dark:text-blue-300 text-xs font-semibold rounded-lg transition-all cursor-pointer flex items-center gap-1.5"
+							>
+								<FileJson size={13} />
+								Export Now
+							</button>
+							<button
+								type="button"
+								onClick={clearMcpExportFile}
+								className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 text-xs font-semibold rounded-lg transition-all cursor-pointer flex items-center gap-1.5"
+							>
+								<Unlink size={13} />
+								Disconnect
+							</button>
+						</div>
+					</div>
+				) : (
+					<div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+						<p className="text-[11px] text-gray-500 dark:text-gray-400">
+							Not configured yet. Pick a location you'll remember (e.g.{" "}
+							<span className="italic">Documents/ai-bookmarks-data.json</span>)
+							— that exact path is what goes into{" "}
+							<code className="bg-gray-100 dark:bg-gray-900 px-1 py-0.5 rounded">
+								BOOKMARKS_DATA_PATH
+							</code>{" "}
+							below.
+						</p>
+						<button
+							type="button"
+							onClick={pickMcpExportFile}
+							className="px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold rounded-lg transition-all active:scale-95 cursor-pointer flex items-center gap-1.5 shrink-0"
+						>
+							<FolderOpen size={13} />
+							Choose Export File
+						</button>
+					</div>
+				)}
+
+				<p className="text-[10px] text-gray-400 dark:text-gray-500 leading-relaxed">
+					If exports silently stop after a browser restart, Chrome dropped write
+					permission for the file — click "Export Now" once to re-authorize
+					(this needs a real click; the browser won't grant it to a background
+					auto-save).
+				</p>
 			</div>
 
 			{/* MCP SERVER INTEGRATION CARD */}

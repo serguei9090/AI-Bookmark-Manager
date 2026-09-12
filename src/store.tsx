@@ -11,6 +11,13 @@ import {
 	withRetry,
 } from "./services/aiService";
 import {
+	clearExportFile,
+	getExportFileName,
+	isFileExportSupported,
+	pickExportFile,
+	writeExportFile,
+} from "./services/fileExport";
+import {
 	type BookmarkMetaItem,
 	type FolderMetaItem,
 	getCachedMetadataFolderId,
@@ -234,6 +241,11 @@ type AppContextType = {
 	bulkProgress: { done: number; total: number };
 	handleBulkSummarize: (mode: "unsummarized" | "all") => Promise<void>;
 	stopBulkSummarize: () => void;
+	mcpExportFileName: string | null;
+	mcpExportSupported: boolean;
+	pickMcpExportFile: () => Promise<void>;
+	clearMcpExportFile: () => Promise<void>;
+	exportNowToMcpFile: () => Promise<void>;
 };
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -893,6 +905,92 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 		bulkAbortRef.current = true;
 		setIsBulkSummarizing(false);
 	}, []);
+
+	// Local file export for MCP: embeddings deliberately never go through
+	// syncStorage's Chrome-bookmark-sync channel (see stripEmbeddings there),
+	// so this is the only path that gets them to an external process like the
+	// MCP server. See src/services/fileExport.ts for why this needs an
+	// explicit, user-picked file rather than a fixed path.
+	const [mcpExportFileName, setMcpExportFileName] = useState<string | null>(
+		null,
+	);
+	const mcpExportSupported = isFileExportSupported();
+
+	useEffect(() => {
+		getExportFileName().then(setMcpExportFileName);
+	}, []);
+
+	const pickMcpExportFile = useCallback(async () => {
+		const result = await pickExportFile();
+		if (result.ok) {
+			const name = await getExportFileName();
+			setMcpExportFileName(name);
+			addToast(`MCP export file set: ${name}`, "success");
+		} else if (result.error) {
+			addToast(`Couldn't set export file: ${result.error}`, "error");
+		}
+	}, [addToast]);
+
+	const clearMcpExportFile = useCallback(async () => {
+		await clearExportFile();
+		setMcpExportFileName(null);
+		addToast("MCP export file disconnected.", "info");
+	}, [addToast]);
+
+	const exportNowToMcpFile = useCallback(async () => {
+		const result = await writeExportFile({
+			bookmarks,
+			folders,
+			searchSettings: {
+				semanticSearchEnabled: settings.semanticSearchEnabled,
+				embeddingProvider: settings.embeddingProvider,
+			},
+		});
+		if (result.ok) {
+			addToast("Exported to MCP file.", "success");
+		} else {
+			addToast(
+				`MCP export failed: ${result.error ?? "unknown error"}`,
+				"error",
+			);
+		}
+	}, [
+		bookmarks,
+		folders,
+		settings.semanticSearchEnabled,
+		settings.embeddingProvider,
+		addToast,
+	]);
+
+	// Auto-export on change, once a file has been picked. Debounced the same
+	// way as the shadow-folder sync, but entirely independent of it.
+	useEffect(() => {
+		if (!mcpExportFileName) return;
+		const timer = setTimeout(async () => {
+			const result = await writeExportFile({
+				bookmarks,
+				folders,
+				searchSettings: {
+					semanticSearchEnabled: settings.semanticSearchEnabled,
+					embeddingProvider: settings.embeddingProvider,
+				},
+			});
+			if (!result.ok && result.needsReauth) {
+				addToast(
+					'MCP export needs re-authorization — click "Export Now" in Settings.',
+					"warning",
+				);
+			}
+		}, 1500);
+		return () => clearTimeout(timer);
+	}, [
+		bookmarks,
+		folders,
+		settings.semanticSearchEnabled,
+		settings.embeddingProvider,
+		mcpExportFileName,
+		addToast,
+	]);
 
 	const deleteBookmark = (id: string) => {
 		const bm = bookmarks.find((b) => b.id === id);
@@ -2125,6 +2223,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 				bulkProgress,
 				handleBulkSummarize,
 				stopBulkSummarize,
+				mcpExportFileName,
+				mcpExportSupported,
+				pickMcpExportFile,
+				clearMcpExportFile,
+				exportNowToMcpFile,
 			}}
 		>
 			{children}

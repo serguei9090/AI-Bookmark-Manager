@@ -290,6 +290,26 @@ export async function saveToShadowFolder(
 	});
 }
 
+/**
+ * Embeddings never leave this device via Chrome sync: they're tied to
+ * whichever embedding provider/model generated them, meaningless on a
+ * device that hasn't downloaded that model, and — at ~5-7KB per bookmark as
+ * JSON — the reason chunk counts ballooned into the dozens once real local
+ * embeddings shipped. Tags/summaries/promptContext stay small and sync
+ * fine; embeddings stay in chrome.storage.local (see MCP's local JSON file
+ * export instead, for anything external that wants them).
+ */
+function stripEmbeddings(
+	bookmarksMeta: Record<string, BookmarkMetaItem>,
+): Record<string, BookmarkMetaItem> {
+	const stripped: Record<string, BookmarkMetaItem> = {};
+	for (const [id, meta] of Object.entries(bookmarksMeta)) {
+		const { embedding: _embedding, ...rest } = meta;
+		stripped[id] = rest;
+	}
+	return stripped;
+}
+
 async function executeSaveToShadowFolder(
 	bookmarksMeta: Record<string, BookmarkMetaItem>,
 	foldersMeta: Record<string, FolderMetaItem>,
@@ -301,7 +321,7 @@ async function executeSaveToShadowFolder(
 	const payload: SyncPayload = {
 		version: 1,
 		updatedAt: Date.now(),
-		bookmarks: bookmarksMeta,
+		bookmarks: stripEmbeddings(bookmarksMeta),
 		folders: foldersMeta,
 		searchSettings,
 	};
