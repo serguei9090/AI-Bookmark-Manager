@@ -8,6 +8,7 @@
  */
 
 import type { Settings } from "../types";
+import { isExtension } from "../utils/urlUtils";
 
 /**
  * Computes cosine similarity between two equal-length float vectors.
@@ -83,17 +84,34 @@ export function getLocalModelExtractor(
 	onProgress?: (info: ModelLoadProgress) => void,
 ): Promise<FeatureExtractor> {
 	if (!extractorPromise) {
-		extractorPromise = import("@huggingface/transformers").then(
-			async ({ pipeline, env }) => {
+		extractorPromise = import("@huggingface/transformers")
+			.then(async ({ pipeline, env }) => {
 				// We only ever fetch the (public, non-executable) model weights from
 				// the HF hub, never resolve models from the local filesystem.
 				env.allowLocalModels = false;
+
+				// transformers.js defaults to loading its onnxruntime-web wasm
+				// runtime (the actual inference engine, not model weights) from
+				// jsdelivr. MV3's script-src 'self' CSP blocks that outright — the
+				// extension can't relax it to allow an external script host.
+				// public/ort/ ships the exact same file this would otherwise fetch,
+				// so we just point the loader at our own bundled copy instead.
+				if (isExtension) {
+					env.backends.onnx.wasm.wasmPaths = chrome.runtime.getURL("ort/");
+				}
+
 				const extractor = await pipeline("feature-extraction", LOCAL_MODEL_ID, {
 					progress_callback: onProgress,
 				});
 				return extractor as unknown as FeatureExtractor;
-			},
-		);
+			})
+			.catch((err) => {
+				// Don't cache a failed load forever — a transient failure (or one
+				// we've since fixed, like the CSP issue above) would otherwise
+				// permanently poison every retry for the rest of the page's life.
+				extractorPromise = null;
+				throw err;
+			});
 	}
 	return extractorPromise;
 }
