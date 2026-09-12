@@ -29,10 +29,9 @@ import { getFaviconUrl, parseDomainName } from "../utils/urlUtils";
 
 const CHROME_ROOT_IDS = new Set(["0", "1", "2", "3"]);
 
-const isProtectedFolder = (folder: FolderType | undefined): boolean => {
+const isChromeRootFolder = (folder: FolderType | undefined): boolean => {
 	if (!folder) return false;
 	if (CHROME_ROOT_IDS.has(folder.id)) return true;
-	// Check root level name fallback
 	if (!folder.parentId) {
 		const lowerName = folder.name.toLowerCase();
 		return (
@@ -42,6 +41,34 @@ const isProtectedFolder = (folder: FolderType | undefined): boolean => {
 		);
 	}
 	return false;
+};
+
+const isMonitoredFolder = (
+	folder: FolderType | undefined,
+	monitoredFolderId?: string,
+): boolean => {
+	if (!folder) return false;
+	if (monitoredFolderId && folder.id === monitoredFolderId) return true;
+	return folder.name.toLowerCase() === "tosort";
+};
+
+const isMetadataFolder = (folder: FolderType | undefined): boolean => {
+	if (!folder) return false;
+	return folder.name.toLowerCase() === ".ai_bookmark_metadata";
+};
+
+const isProtectedFolder = (folder: FolderType | undefined): boolean => {
+	return isChromeRootFolder(folder) || isMetadataFolder(folder);
+};
+
+const isFolderEligibleForEmptyPrune = (
+	folder: FolderType | undefined,
+	monitoredFolderId?: string,
+): boolean => {
+	if (!folder) return false;
+	if (isProtectedFolder(folder)) return false;
+	if (isMonitoredFolder(folder, monitoredFolderId)) return false;
+	return true;
 };
 
 export function OrganizeView() {
@@ -166,12 +193,14 @@ export function OrganizeView() {
 		[getFolderBookmarkCounts],
 	);
 
-	// Find folders that recursively contain 0 bookmarks (excluding Chrome root folders)
+	// Find folders that recursively contain 0 bookmarks (excluding Chrome roots, monitored folder, and metadata sync folder)
 	const emptyFolders = useMemo(() => {
 		return folders.filter(
-			(f) => !isProtectedFolder(f) && getFolderBookmarkCount(f.id) === 0,
+			(f) =>
+				isFolderEligibleForEmptyPrune(f, settings.monitoredFolderId) &&
+				getFolderBookmarkCount(f.id) === 0,
 		);
-	}, [folders, getFolderBookmarkCount]);
+	}, [folders, getFolderBookmarkCount, settings.monitoredFolderId]);
 
 	// Get real folder list tree nodes
 	const rootRealFolders = useMemo(() => {
@@ -575,8 +604,11 @@ export function OrganizeView() {
 			subRealFoldersMap.get(node.id)?.length > 0;
 		const isExpanded = !!expandedFolders[node.id];
 		const isSelected = selectedFolderFilter === node.id;
+		const isMonitored = isMonitoredFolder(node, settings.monitoredFolderId);
+		const isMetadata = isMetadataFolder(node);
 		const isFolderEmpty =
-			!isProtectedFolder(node) && getFolderBookmarkCount(node.id) === 0;
+			isFolderEligibleForEmptyPrune(node, settings.monitoredFolderId) &&
+			getFolderBookmarkCount(node.id) === 0;
 
 		return (
 			<div key={node.id} className="select-none">
@@ -671,6 +703,16 @@ export function OrganizeView() {
 										empty
 									</span>
 								)}
+								{isMonitored && (
+									<span className="text-[9px] bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 px-1.5 py-0.2 rounded font-medium shrink-0 scale-90 origin-left border border-blue-100 dark:border-blue-900/30">
+										auto-sort
+									</span>
+								)}
+								{isMetadata && (
+									<span className="text-[9px] bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-400 px-1.5 py-0.2 rounded font-medium shrink-0 scale-90 origin-left border border-purple-100 dark:border-purple-900/30">
+										sync
+									</span>
+								)}
 							</span>
 						)}
 					</div>
@@ -707,7 +749,7 @@ export function OrganizeView() {
 								</button>
 							)}
 							{/* Delete */}
-							{!isProtectedFolder(node) && (
+							{!isProtectedFolder(node) && !isMonitored && (
 								<button
 									type="button"
 									onClick={(e) => {
