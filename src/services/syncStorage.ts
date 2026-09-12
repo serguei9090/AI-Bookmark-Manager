@@ -67,6 +67,31 @@ export function reassembleChunks(
 	chunks: Array<{ index: number; total: number; data: string }>,
 ): SyncPayload | null {
 	if (chunks.length === 0) return null;
+
+	// Guard against a torn read: executeSaveToShadowFolder deletes the old
+	// chunk set and recreates it one bookmark.create() call at a time, so a
+	// read landing mid-write (another tab, another device's sync, or an
+	// overlapping save) can see a mix of two different writes' chunks. Only
+	// reconstruct from a complete, self-consistent set — every chunk agreeing
+	// on the same total, and every index 0..total-1 present exactly once.
+	const total = chunks[0].total;
+	const seen = new Set<number>();
+	for (const c of chunks) {
+		if (c.total !== total) {
+			console.warn(
+				"[SyncStorage] Skipping reassembly: chunks disagree on total (torn read)",
+			);
+			return null;
+		}
+		seen.add(c.index);
+	}
+	if (seen.size !== total) {
+		console.warn(
+			`[SyncStorage] Skipping reassembly: expected ${total} chunks, saw ${seen.size} distinct indices (torn read)`,
+		);
+		return null;
+	}
+
 	chunks.sort((a, b) => a.index - b.index);
 	const fullJson = chunks.map((c) => c.data).join("");
 	try {
@@ -212,7 +237,14 @@ export async function loadFromShadowFolder(): Promise<SyncPayload | null> {
 }
 
 let pendingSaveTimer: ReturnType<typeof setTimeout> | null = null;
-let pendingSaveResolve: ((val: boolean) => void) | null = null;
+/**
+ * executeSaveToShadowFolder removes and recreates chunk nodes one Chrome API
+ * call at a time, which takes a while for a large payload. Chaining every
+ * debounced write onto this queue guarantees writes run strictly one at a
+ * time within this page, instead of two overlapping runs interleaving their
+ * remove/create calls and leaving a mixed, half-old-half-new chunk set.
+ */
+let writeQueue: Promise<void> = Promise.resolve();
 
 export async function saveToShadowFolder(
 	bookmarksMeta: Record<string, BookmarkMetaItem>,
@@ -224,17 +256,15 @@ export async function saveToShadowFolder(
 	}
 
 	return new Promise((resolve) => {
-		pendingSaveResolve = resolve;
-		pendingSaveTimer = setTimeout(async () => {
-			const success = await executeSaveToShadowFolder(
-				bookmarksMeta,
-				foldersMeta,
-				searchSettings,
-			);
-			if (pendingSaveResolve) {
-				pendingSaveResolve(success);
-				pendingSaveResolve = null;
-			}
+		pendingSaveTimer = setTimeout(() => {
+			writeQueue = writeQueue
+				.then(() =>
+					executeSaveToShadowFolder(bookmarksMeta, foldersMeta, searchSettings),
+				)
+				.then(resolve, (err) => {
+					console.error("[SyncStorage] Queued shadow save failed:", err);
+					resolve(false);
+				});
 		}, 800);
 	});
 }

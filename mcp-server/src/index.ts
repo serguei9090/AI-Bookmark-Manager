@@ -151,7 +151,7 @@ function parseChromeBookmarksFile(filePath: string): BookmarkData {
 	} = { bookmarks: {}, folders: {} };
 
 	if (metadataFolder && (metadataFolder as ChromeNode).children) {
-		const chunks: Array<{ index: number; data: string }> = [];
+		const chunks: Array<{ index: number; total: number; data: string }> = [];
 		for (const child of (metadataFolder as ChromeNode).children || []) {
 			if (child.name?.startsWith(CHUNK_PREFIX)) {
 				const headerEnd = child.name.indexOf(":::");
@@ -160,20 +160,37 @@ function parseChromeBookmarksFile(filePath: string): BookmarkData {
 					const content = child.name.slice(headerEnd + 3);
 					const parts = header.replace(CHUNK_PREFIX, "").split("_");
 					const index = Number.parseInt(parts[0], 10);
-					if (!Number.isNaN(index)) {
-						chunks.push({ index, data: content });
+					const total = Number.parseInt(parts[1], 10);
+					if (!Number.isNaN(index) && !Number.isNaN(total)) {
+						chunks.push({ index, total, data: content });
 					}
 				}
 			}
 		}
-		chunks.sort((a, b) => a.index - b.index);
-		const fullJson = chunks.map((c) => c.data).join("");
-		if (fullJson) {
+
+		// Guard against a torn read: the extension deletes and recreates chunk
+		// nodes one Chrome API call at a time with no locking, so reading mid
+		// -write (or racing another device's sync) can see a mix of two
+		// different writes' chunks. Only reconstruct from a complete,
+		// self-consistent set — same validation as the extension's own
+		// reassembleChunks() in src/services/syncStorage.ts.
+		const isConsistent =
+			chunks.length > 0 &&
+			chunks.every((c) => c.total === chunks[0].total) &&
+			new Set(chunks.map((c) => c.index)).size === chunks[0].total;
+
+		if (isConsistent) {
+			chunks.sort((a, b) => a.index - b.index);
+			const fullJson = chunks.map((c) => c.data).join("");
 			try {
 				syncedMeta = JSON.parse(fullJson);
 			} catch (e) {
 				console.error("[MCP] Error parsing shadow metadata:", e);
 			}
+		} else if (chunks.length > 0) {
+			console.error(
+				"[MCP] Shadow metadata chunk set is inconsistent (torn read) — ignoring until the next sync.",
+			);
 		}
 	}
 
