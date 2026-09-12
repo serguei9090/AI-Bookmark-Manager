@@ -13,6 +13,7 @@ import {
 	Server,
 	Settings,
 	Sun,
+	Trash2,
 } from "lucide-react";
 import React, { useEffect, useMemo, useState } from "react";
 import { fetchModels, testConnection } from "../services/aiService";
@@ -25,9 +26,41 @@ import type { AIProvider, Settings as SettingsType } from "../types";
 import { getFaviconUrl, parseDomainName } from "../utils/urlUtils";
 
 export function SimplePopupView() {
-	const { bookmarks, folders, settings, setSettings, triggerAutoOrganize } =
-		useAppContext();
+	const {
+		bookmarks,
+		folders,
+		settings,
+		setSettings,
+		triggerAutoOrganize,
+		deleteBookmark,
+	} = useAppContext();
 	const [searchQuery, setSearchQuery] = useState("");
+	const [contextMenu, setContextMenu] = useState<{
+		x: number;
+		y: number;
+		bookmarkId: string;
+	} | null>(null);
+
+	// Chrome's native right-click menu (Inspect, extensions, etc.) can't be
+	// extended from a page, so this renders our own to add a Delete action.
+	// Close it on any left-click elsewhere, scroll, or Escape. Right-clicking
+	// a different row doesn't fire "click", so it's handled by that row's own
+	// onContextMenu replacing contextMenu state instead of racing this.
+	useEffect(() => {
+		if (!contextMenu) return;
+		const close = () => setContextMenu(null);
+		const onKeyDown = (e: KeyboardEvent) => {
+			if (e.key === "Escape") close();
+		};
+		window.addEventListener("click", close);
+		window.addEventListener("scroll", close, true);
+		window.addEventListener("keydown", onKeyDown);
+		return () => {
+			window.removeEventListener("click", close);
+			window.removeEventListener("scroll", close, true);
+			window.removeEventListener("keydown", onKeyDown);
+		};
+	}, [contextMenu]);
 	const semanticMode = settings.semanticSearchEnabled ?? true;
 	const [queryEmbedding, setQueryEmbedding] = useState<number[] | null>(null);
 
@@ -815,9 +848,9 @@ export function SimplePopupView() {
 						</div>
 
 						{/* LIST */}
-						<div className="space-y-1.5">
+						<ul className="space-y-1.5 list-none m-0 p-0">
 							{filteredBookmarks.length === 0 ? (
-								<div className="flex flex-col items-center justify-center py-12 text-center text-gray-400 dark:text-gray-650">
+								<li className="flex flex-col items-center justify-center py-12 text-center text-gray-400 dark:text-gray-650">
 									<Globe
 										className="text-gray-300 dark:text-gray-700 mb-2"
 										size={30}
@@ -828,11 +861,21 @@ export function SimplePopupView() {
 									<span className="text-[10px] text-gray-400 dark:text-gray-500 mt-0.5">
 										Try searching for a different keyword
 									</span>
-								</div>
+								</li>
 							) : (
 								filteredBookmarks.map((bm) => (
-									<div
+									<li
 										key={bm.id}
+										onContextMenu={(e) => {
+											e.preventDefault();
+											const menuWidth = 130;
+											const menuHeight = 40;
+											setContextMenu({
+												x: Math.min(e.clientX, 430 - menuWidth - 8),
+												y: Math.min(e.clientY, 600 - menuHeight - 8),
+												bookmarkId: bm.id,
+											});
+										}}
 										className="w-full flex items-center justify-between gap-3 p-2.5 rounded-xl hover:bg-blue-50/50 dark:hover:bg-blue-900/10 border border-transparent hover:border-blue-100 dark:hover:border-blue-900/30 transition-all group bg-transparent"
 									>
 										{/* Main clickable area: opens link */}
@@ -932,10 +975,10 @@ export function SimplePopupView() {
 												</span>
 											)}
 										</div>
-									</div>
+									</li>
 								))
 							)}
-						</div>
+						</ul>
 					</div>
 				)}
 			</div>
@@ -950,6 +993,37 @@ export function SimplePopupView() {
 					>
 						<LayoutGrid size={12} />
 						<span>Open Full Manager Dashboard</span>
+					</button>
+				</div>
+			)}
+
+			{/* Custom right-click menu for bookmark rows */}
+			{contextMenu && (
+				<div
+					role="menu"
+					className="fixed z-50 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg py-1 min-w-[130px] animate-fade-in"
+					style={{ left: contextMenu.x, top: contextMenu.y }}
+					onContextMenu={(e) => e.preventDefault()}
+				>
+					<button
+						type="button"
+						role="menuitem"
+						onClick={() => {
+							const target = bookmarks.find(
+								(b) => b.id === contextMenu.bookmarkId,
+							);
+							setContextMenu(null);
+							if (
+								target &&
+								globalThis.confirm(`Delete bookmark "${target.title}"?`)
+							) {
+								deleteBookmark(target.id);
+							}
+						}}
+						className="w-full text-left px-3 py-1.5 text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 flex items-center gap-2 cursor-pointer"
+					>
+						<Trash2 size={12} />
+						<span>Delete</span>
 					</button>
 				</div>
 			)}
