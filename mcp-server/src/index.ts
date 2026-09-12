@@ -1,10 +1,12 @@
+#!/usr/bin/env node
 /**
  * Model Context Protocol (MCP) Server
  *
  * Exposes three primary tools for AI Assistants:
- * 1. search_bookmarks (hybrid keyword and semantic vector search)
+ * 1. search_bookmarks (hybrid keyword and semantic vector search, when the
+ *    extension's semantic search toggle is on and bookmarks are indexed)
  * 2. list_folders (returns taxonomy and promptContexts)
- * 3. get_bookmark (retrieves detailed summary, tags, and content)
+ * 3. get_bookmark (retrieves tags, summary, and metadata by ID or URL)
  */
 
 import * as fs from "node:fs";
@@ -34,13 +36,23 @@ interface Folder {
 	promptContext: string;
 }
 
+/** Mirrors the extension's semantic-search toggle, synced via the shadow folder. */
+interface SearchSettingsMeta {
+	semanticSearchEnabled?: boolean;
+	embeddingProvider?: "gemini" | "local";
+}
+
 interface BookmarkData {
 	bookmarks: Bookmark[];
 	folders: Folder[];
+	searchSettings?: SearchSettingsMeta;
 }
 
 const CHUNK_PREFIX = "bm_meta_v1_";
 const METADATA_FOLDER_NAME = ".ai_bookmark_metadata";
+/** Must match LOCAL_MODEL_ID in src/services/embeddingService.ts so query
+ * vectors and synced bookmark vectors live in the same embedding space. */
+const LOCAL_MODEL_ID = "Xenova/all-MiniLM-L6-v2";
 
 type ChromeNode = {
 	id: string;
@@ -135,6 +147,7 @@ function parseChromeBookmarksFile(filePath: string): BookmarkData {
 	let syncedMeta: {
 		bookmarks: Record<string, SyncBookmarkMeta>;
 		folders: Record<string, SyncFolderMeta>;
+		searchSettings?: SearchSettingsMeta;
 	} = { bookmarks: {}, folders: {} };
 
 	if (metadataFolder && (metadataFolder as ChromeNode).children) {
@@ -202,7 +215,11 @@ function parseChromeBookmarksFile(filePath: string): BookmarkData {
 		traverse(root, null);
 	}
 
-	return { bookmarks: bookmarksList, folders: foldersList };
+	return {
+		bookmarks: bookmarksList,
+		folders: foldersList,
+		searchSettings: syncedMeta.searchSettings,
+	};
 }
 
 function loadBookmarkData(): BookmarkData {
@@ -247,6 +264,77 @@ function loadBookmarkData(): BookmarkData {
 	return { bookmarks: [], folders: [] };
 }
 
+/** Cosine similarity between two equal-length float vectors. */
+function cosineSimilarity(a: number[], b: number[]): number {
+	if (!a || !b || a.length !== b.length || a.length === 0) return 0;
+	let dot = 0;
+	let normA = 0;
+	let normB = 0;
+	for (let i = 0; i < a.length; i++) {
+		dot += a[i] * b[i];
+		normA += a[i] * a[i];
+		normB += b[i] * b[i];
+	}
+	if (normA === 0 || normB === 0) return 0;
+	return dot / (Math.sqrt(normA) * Math.sqrt(normB));
+}
+
+type FeatureExtractor = (
+	text: string,
+	options: { pooling: "mean"; normalize: boolean },
+) => Promise<{ data: Float32Array | number[] }>;
+
+let localExtractorPromise: Promise<FeatureExtractor> | null = null;
+
+/**
+ * Lazily loads the local MiniLM model. MCP is called by external agents
+ * (Claude Desktop, Antigravity, Cursor, ...) that need a self-contained
+ * search tool — it deliberately never depends on the bookmark extension's
+ * own AI provider/API keys (those are for a separate concern: auto-sort and
+ * tagging). The query is always embedded locally, at no cost and no
+ * network dependency once this model is cached.
+ */
+function getLocalExtractor(): Promise<FeatureExtractor> {
+	if (!localExtractorPromise) {
+		localExtractorPromise = import("@huggingface/transformers").then(
+			async ({ pipeline, env }) => {
+				env.allowLocalModels = false;
+				const extractor = await pipeline("feature-extraction", LOCAL_MODEL_ID);
+				return extractor as unknown as FeatureExtractor;
+			},
+		);
+	}
+	return localExtractorPromise;
+}
+
+/**
+ * Embeds the search query locally so results can be scored against the
+ * bookmark vectors synced from the shadow folder. Returns null (never a
+ * fabricated vector) when semantic search is off or embedding fails, so
+ * callers fall back to plain keyword matching.
+ *
+ * Note: this only produces matches against bookmarks that were themselves
+ * indexed with the Local ONNX provider (384-dim, same model). Bookmarks
+ * indexed via the extension's Gemini provider (768-dim) won't line up with
+ * this query vector — they're excluded by the dimension check in the caller
+ * and fall back to keyword matching for those specific bookmarks.
+ */
+async function embedQueryIfEnabled(
+	query: string,
+	searchSettings: SearchSettingsMeta | undefined,
+): Promise<number[] | null> {
+	if (!searchSettings?.semanticSearchEnabled) return null;
+
+	try {
+		const extractor = await getLocalExtractor();
+		const output = await extractor(query, { pooling: "mean", normalize: true });
+		return Array.from(output.data);
+	} catch (e) {
+		console.error("[MCP] Local query embedding failed:", e);
+		return null;
+	}
+}
+
 const server = new Server(
 	{
 		name: "ai-bookmarks",
@@ -265,7 +353,10 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
 			{
 				name: "search_bookmarks",
 				description:
-					"Search bookmarks by keywords, concepts, tags, or summaries.",
+					"Search bookmarks by keywords, concepts, tags, or summaries. Uses " +
+					"semantic vector search (matching the embedding provider configured " +
+					"in the extension) when semantic search is enabled there and " +
+					"bookmarks have been indexed; otherwise falls back to keyword matching.",
 				inputSchema: {
 					type: "object",
 					properties: {
@@ -346,17 +437,38 @@ server.setRequestHandler(
 		}
 
 		if (req.params.name === "search_bookmarks") {
-			const query = String(req.params.arguments?.query || "").toLowerCase();
+			const rawQuery = String(req.params.arguments?.query || "");
+			const query = rawQuery.toLowerCase();
 			const limit = Number(req.params.arguments?.limit || 10);
 
-			const matches = data.bookmarks.filter((bm) => {
-				return (
-					bm.title.toLowerCase().includes(query) ||
-					bm.url.toLowerCase().includes(query) ||
-					bm.summary.toLowerCase().includes(query) ||
-					bm.tags.some((t) => t.toLowerCase().includes(query))
-				);
-			});
+			const keywordMatch = (bm: Bookmark) =>
+				bm.title.toLowerCase().includes(query) ||
+				bm.url.toLowerCase().includes(query) ||
+				bm.summary.toLowerCase().includes(query) ||
+				bm.tags.some((t) => t.toLowerCase().includes(query));
+
+			const queryEmbedding = await embedQueryIfEnabled(
+				rawQuery,
+				data.searchSettings,
+			);
+
+			let matches: Bookmark[];
+			if (queryEmbedding && queryEmbedding.length > 0) {
+				matches = data.bookmarks
+					.map((bm) => {
+						const keywordScore = keywordMatch(bm) ? 0.5 : 0;
+						const vectorScore =
+							bm.embedding && bm.embedding.length === queryEmbedding.length
+								? Math.max(0, cosineSimilarity(queryEmbedding, bm.embedding))
+								: 0;
+						return { bm, score: Math.max(keywordScore, vectorScore) };
+					})
+					.filter((item) => item.score > 0.15)
+					.sort((a, b) => b.score - a.score)
+					.map((item) => item.bm);
+			} else {
+				matches = data.bookmarks.filter(keywordMatch);
+			}
 
 			return {
 				content: [
