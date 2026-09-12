@@ -10,6 +10,7 @@ import {
 	summarizeBookmark,
 	withRetry,
 } from "./services/aiService";
+import { CHUNK_PREFIX, DUMMY_URL_PREFIX } from "./services/syncStorage";
 import type { Bookmark, Folder, Settings } from "./types";
 import { decryptSettings } from "./utils/crypto";
 import { debugLog } from "./utils/debugLog";
@@ -393,7 +394,26 @@ function isWebLink(url: string | undefined): url is string {
 	return lower.startsWith("http://") || lower.startsWith("https://");
 }
 
+/**
+ * The shadow sync folder stores its chunked metadata JSON as bookmark nodes
+ * (title carries the chunk, url is a dummy placeholder) so it can ride
+ * Chrome's own bookmark sync. Each chunk write is a real chrome.bookmarks
+ * .create() call, which fires onCreated just like a real bookmark — and the
+ * dummy url is https://, so isWebLink() alone doesn't filter it out. Without
+ * this check, every chunk in a sync (commonly 50-100+ once bookmarks carry
+ * embeddings) ran the full auto-organize pipeline, including a complete
+ * chrome.bookmarks.getTree() call, only to discover deep inside that the
+ * parent isn't the monitored folder and bail.
+ */
+function isSyncMetadataNode(node: { title?: string; url?: string }): boolean {
+	return (
+		!!node.title?.startsWith(CHUNK_PREFIX) ||
+		!!node.url?.startsWith(DUMMY_URL_PREFIX)
+	);
+}
+
 chrome.bookmarks.onCreated.addListener((id, node) => {
+	if (isSyncMetadataNode(node)) return;
 	if (isWebLink(node.url)) {
 		triggerBackgroundAutoOrganize(
 			id,
@@ -417,7 +437,7 @@ chrome.bookmarks.onCreated.addListener((id, node) => {
 chrome.bookmarks.onMoved.addListener((id, moveInfo) => {
 	chrome.bookmarks.get(id, async (nodes) => {
 		const node = nodes?.[0];
-		if (!node || !isWebLink(node.url)) return;
+		if (!node || isSyncMetadataNode(node) || !isWebLink(node.url)) return;
 		const monitoredIds = await getLikelyMonitoredIds();
 		if (!monitoredIds.has(moveInfo.parentId)) return;
 		triggerBackgroundAutoOrganize(

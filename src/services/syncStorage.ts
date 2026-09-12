@@ -7,8 +7,8 @@
  */
 
 export const METADATA_FOLDER_NAME = ".ai_bookmark_metadata";
-const CHUNK_PREFIX = "bm_meta_v1_";
-const DUMMY_URL_PREFIX = "https://ai-bookmark-manager.local/sync#";
+export const CHUNK_PREFIX = "bm_meta_v1_";
+export const DUMMY_URL_PREFIX = "https://ai-bookmark-manager.local/sync#";
 
 export type BookmarkMetaItem = {
 	tags?: string[];
