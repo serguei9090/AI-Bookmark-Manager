@@ -39,6 +39,15 @@ async function runDemoCapture() {
 	});
 
 	const page = await context.newPage();
+	await page.addInitScript(() => {
+		try {
+			const raw = localStorage.getItem("bm_settings");
+			const parsed = raw ? JSON.parse(raw) : {};
+			parsed.darkMode = false;
+			localStorage.setItem("bm_settings", JSON.stringify(parsed));
+			document.documentElement.classList.remove("dark");
+		} catch {}
+	});
 
 	try {
 		console.log("1. Navigating to Dashboard Bookmarks view...");

@@ -46,7 +46,7 @@ const initialSettings: Settings = {
 	customUrl: "",
 	apiKey: "",
 	systemPrompt: "You are an intelligent bookmark manager assistant.",
-	darkMode: true,
+	darkMode: false,
 	temperature: 0.7,
 	maxTokens: 0,
 	viewMode: "dashboard",
