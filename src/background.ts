@@ -744,6 +744,103 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 	}
 });
 
+// Proactively initialize ToSort folder and seed blueprint categories from browser
+async function initDefaultFoldersAndBlueprint(): Promise<void> {
+	try {
+		const storage = await getStored([
+			"bm_settings",
+			"bm_blueprint_folders",
+			"bm_metadata_folders",
+		]);
+		const { rawSettings } = await readSettings(storage.bm_settings);
+
+		const bookmarksTree = await getTree();
+		const root = bookmarksTree[0];
+		if (!root) return;
+		const foldersList = collectFolders(root);
+
+		// 1. Ensure "ToSort" monitored folder exists
+		let targetMonitoredId = (rawSettings.monitoredFolderId as string) || "";
+		if (
+			!targetMonitoredId ||
+			!foldersList.some((f) => f.id === targetMonitoredId)
+		) {
+			const existing = foldersList.find(
+				(f) => f.name.toLowerCase() === "tosort",
+			);
+			if (existing) {
+				targetMonitoredId = existing.id;
+				rawSettings.monitoredFolderId = existing.id;
+				await chrome.storage.local.set({ bm_settings: rawSettings });
+			} else {
+				const newFolder = await createNode({
+					parentId: "1",
+					title: "ToSort",
+				});
+				targetMonitoredId = newFolder.id;
+				rawSettings.monitoredFolderId = newFolder.id;
+				await chrome.storage.local.set({ bm_settings: rawSettings });
+
+				const metadataFolders = (storage.bm_metadata_folders || {}) as Record<
+					string,
+					{ promptContext: string }
+				>;
+				metadataFolders[newFolder.id] = {
+					promptContext: "Folder monitored for AI Auto-Organization",
+				};
+				await chrome.storage.local.set({
+					bm_metadata_folders: metadataFolders,
+				});
+			}
+		}
+
+		// 2. Initialize bm_blueprint_folders if empty or not set
+		const existingBlueprint = storage.bm_blueprint_folders as
+			| Folder[]
+			| undefined;
+		if (!existingBlueprint || existingBlueprint.length === 0) {
+			const metaFolders = (storage.bm_metadata_folders || {}) as Record<
+				string,
+				{ promptContext?: string }
+			>;
+			const blueprintFolders: Folder[] = foldersList
+				.filter((f) => {
+					const lower = f.name.toLowerCase();
+					return (
+						f.id !== targetMonitoredId &&
+						lower !== "tosort" &&
+						lower !== METADATA_FOLDER_NAME.toLowerCase() &&
+						f.name !== "Bookmarks Bar" &&
+						f.name !== "Other Bookmarks" &&
+						f.name !== "Mobile Bookmarks"
+					);
+				})
+				.map((f) => ({
+					id: f.id,
+					parentId: null,
+					name: f.name,
+					promptContext: metaFolders[f.id]?.promptContext || "",
+				}));
+
+			if (blueprintFolders.length > 0) {
+				await chrome.storage.local.set({
+					bm_blueprint_folders: blueprintFolders,
+				});
+				await log(
+					"info",
+					"config",
+					`Seeded initial blueprint with ${blueprintFolders.length} category folders from browser`,
+				);
+			}
+		}
+	} catch (err) {
+		console.error(
+			"Failed to initialize folders and blueprint on install/startup:",
+			err,
+		);
+	}
+}
+
 // Setup context menu for right-clicking extension action icon
 function setupContextMenus() {
 	if (typeof chrome === "undefined" || !chrome.contextMenus) return;
@@ -759,12 +856,14 @@ function setupContextMenus() {
 chrome.runtime.onInstalled.addListener(() => {
 	setupContextMenus();
 	updateExtensionBadge();
+	initDefaultFoldersAndBlueprint();
 });
 
 // Run setup on startup/load
 chrome.runtime.onStartup.addListener(() => {
 	setupContextMenus();
 	updateExtensionBadge();
+	initDefaultFoldersAndBlueprint();
 });
 
 chrome.contextMenus.onClicked.addListener((info) => {
@@ -777,3 +876,4 @@ chrome.contextMenus.onClicked.addListener((info) => {
 
 setupContextMenus();
 updateExtensionBadge();
+initDefaultFoldersAndBlueprint();
