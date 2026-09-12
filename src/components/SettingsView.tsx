@@ -55,7 +55,6 @@ export function SettingsView() {
 		return () => clearInterval(timer);
 	}, []);
 	const [mcpCopied, setMcpCopied] = useState(false);
-	const [mcpMode, setMcpMode] = useState<"npx" | "local">("npx");
 
 	// Clear fetched model list when provider changes
 	useEffect(() => {
@@ -923,56 +922,18 @@ export function SettingsView() {
 						</p>
 					</div>
 
-					{/* Format Tabs & Copy */}
 					<div className="flex items-center gap-2">
-						<div className="bg-gray-100 dark:bg-gray-900 p-1 rounded-xl flex items-center text-xs font-semibold">
-							<button
-								type="button"
-								onClick={() => setMcpMode("npx")}
-								className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
-									mcpMode === "npx"
-										? "bg-white dark:bg-gray-800 text-blue-600 dark:text-blue-400 shadow-xs"
-										: "text-gray-500 dark:text-gray-400 hover:text-gray-700"
-								}`}
-							>
-								NPX (Universal)
-							</button>
-							<button
-								type="button"
-								onClick={() => setMcpMode("local")}
-								className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
-									mcpMode === "local"
-										? "bg-white dark:bg-gray-800 text-blue-600 dark:text-blue-400 shadow-xs"
-										: "text-gray-500 dark:text-gray-400 hover:text-gray-700"
-								}`}
-							>
-								Local Path (Node)
-							</button>
-						</div>
-
 						<button
 							type="button"
 							onClick={async () => {
-								const config =
-									mcpMode === "npx"
-										? {
-												mcpServers: {
-													"ai-bookmarks": {
-														command: "npx",
-														args: ["-y", "ai-bookmarks-mcp"],
-													},
-												},
-											}
-										: {
-												mcpServers: {
-													"ai-bookmarks": {
-														command: "node",
-														args: [
-															"I:/01-Master_Code/Apps/AI-Bookmark-Manager/mcp-server/dist/index.js",
-														],
-													},
-												},
-											};
+								const config = {
+									mcpServers: {
+										"ai-bookmarks": {
+											command: "npx",
+											args: ["-y", "ai-bookmarks-mcp"],
+										},
+									},
+								};
 								await navigator.clipboard.writeText(
 									JSON.stringify(config, null, 2),
 								);
@@ -989,43 +950,24 @@ export function SettingsView() {
 
 				<div className="bg-gray-50 dark:bg-gray-900/60 p-4 rounded-xl border border-gray-200 dark:border-gray-700 text-xs font-mono text-gray-700 dark:text-gray-300 space-y-2">
 					<div className="flex items-center justify-between text-[11px] font-sans text-gray-500 dark:text-gray-400">
-						<span>
-							{mcpMode === "npx"
-								? "Universal zero-setup execution via npx:"
-								: "Local machine execution via direct Node.js path:"}
-						</span>
+						<span>Universal zero-setup execution via npx:</span>
 						<span className="text-emerald-600 dark:text-emerald-400 font-semibold">
 							✓ Auto-detects native Chrome Bookmarks on disk
 						</span>
 					</div>
 					<pre className="overflow-x-auto p-2 bg-white dark:bg-gray-950 rounded-lg border border-gray-200 dark:border-gray-800 text-[11px] leading-relaxed">
-						{mcpMode === "npx"
-							? JSON.stringify(
-									{
-										mcpServers: {
-											"ai-bookmarks": {
-												command: "npx",
-												args: ["-y", "ai-bookmarks-mcp"],
-											},
-										},
+						{JSON.stringify(
+							{
+								mcpServers: {
+									"ai-bookmarks": {
+										command: "npx",
+										args: ["-y", "ai-bookmarks-mcp"],
 									},
-									null,
-									2,
-								)
-							: JSON.stringify(
-									{
-										mcpServers: {
-											"ai-bookmarks": {
-												command: "node",
-												args: [
-													"I:/01-Master_Code/Apps/AI-Bookmark-Manager/mcp-server/dist/index.js",
-												],
-											},
-										},
-									},
-									null,
-									2,
-								)}
+								},
+							},
+							null,
+							2,
+						)}
 					</pre>
 				</div>
 
