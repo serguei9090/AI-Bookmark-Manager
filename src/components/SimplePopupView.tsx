@@ -739,7 +739,7 @@ export function SimplePopupView() {
 									Model Context Protocol (MCP)
 								</span>
 								<span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-purple-100 dark:bg-purple-900/50 text-purple-700 dark:text-purple-300">
-									v0.6.0
+									v0.6.5
 								</span>
 							</div>
 							<p className="text-[11px] text-gray-600 dark:text-gray-400 leading-tight">

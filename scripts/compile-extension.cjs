@@ -24,10 +24,11 @@ try {
 
 	// 2. Generate Manifest V3 manifest.json
 	console.log("📝 Creating manifest.json...");
+	const pkg = require("../package.json");
 	const manifest = {
 		manifest_version: 3,
 		name: "AI Bookmark Manager",
-		version: "0.6.0",
+		version: pkg.version || "0.6.5",
 		description:
 			"An AI-powered bookmark manager with categorization, summary generation, dark mode, and duplicate detection.",
 		action: {

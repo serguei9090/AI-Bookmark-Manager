@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.5] - 2026-09-12
+
+### Added
+- **Proactive Folder & Category Blueprint Initialization**: Automatically ensures the `ToSort` staging folder exists on the Bookmarks Bar upon installation and startup, and pre-populates `bm_blueprint_folders` from the user's existing Chrome folder hierarchy without overwriting custom configurations.
+- **Immediate Shadow Sync on Auto-Organize**: Auto-organized bookmarks immediately synchronize their AI summary, tags, and category metadata to the `.ai_bookmark_metadata` shadow folder via Chrome's native bookmark sync without waiting for the popup or dashboard to open.
+- **Dedicated MCP Integration Card**: Added a clean Model Context Protocol (MCP) server integration card in the extension popup with direct navigation to MCP configuration settings.
+- **Folder Tree Visual Indicators**: Added distinctive badges in the Organize view: `auto-sort` (blue) for the monitored staging folder and `sync` (purple) for the shadow metadata folder.
+
+### Fixed
+- **Shadow Folder Bookmark Rescue**: Fixed an issue where bookmarks starred via Chrome's native star dialog landed in `.ai_bookmark_metadata` (due to Chrome MRU folder selection) and were skipped; the background worker now automatically detects and rescues them to `ToSort` for immediate auto-organization.
+- **Blueprint Categories Fallback**: Added a live bookmark tree fallback in the service worker when `bm_blueprint_folders` is uninitialized, ensuring bookmarks are always categorized on the first try instead of failing with 0 categories.
+- **Empty Folder Highlighting & Pruning Protection**: Excluded the monitored auto-sort folder (`ToSort`) and shadow sync folder (`.ai_bookmark_metadata`) from empty folder detection, amber highlighting, and the "Prune Empty Folders" bulk deletion list.
+- **Accidental Deletion Protection**: Protected the monitored auto-sort folder from accidental deletion via hover actions in the live folder tree.
+
+### Removed
+- **Local Vector Embedding Engine**: Stripped `@huggingface/transformers` and heavy ONNX WASM binaries (>23 MB), resolving Manifest V3 Content Security Policy (CSP) `'wasm-eval'` errors while preserving fast multi-term search across Title, URL, AI Summary, and AI Tags.
+
 ## [0.6.0] - 2026-09-11
 
 ### Added
