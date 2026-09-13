@@ -69,12 +69,15 @@ An intelligent, local-first Chrome Extension and workspace that automatically ca
 
 ## ✨ Core Highlights
 
-- **Automatic Background Organization**: Simply star any bookmark into the `ToSort` folder. The background service worker automatically analyzes the page, generates concise tags, writes a contextual summary, and moves it to the best-matching category folder.
-- **Native Cross-Device Chrome Sync**: Uses Google Chrome's built-in account sync via a managed `.ai_bookmark_metadata` shadow folder. Your tags, summaries, and folder prompt contexts sync seamlessly across all your computers with zero external server costs or subscription fees.
+- **Automatic Background Organization**: Star any bookmark into the `ToSort` staging folder. The Manifest V3 background service worker automatically parses the webpage, generates tags, writes an accurate summary, and files it into the best-matching category folder.
+- **Native Cross-Device Chrome Sync**: Uses Google Chrome's built-in account sync via a managed `.ai_bookmark_metadata` shadow folder. Tags, summaries, and folder prompt contexts sync seamlessly across all your computers with zero external server costs or subscription fees.
 - **Model Context Protocol (MCP) Server**: Connect your bookmarks library directly to **Claude Desktop**, **Cursor**, **Antigravity**, or **Cline** with zero configuration via `npx -y ai-bookmarks-mcp`. AI coding assistants can query, search, and reference your bookmarks offline directly from disk.
-- **Private & Local-First (BYO Keys / Local LLMs)**: Full support for local models via **Ollama** and **LM Studio**, or your own API keys for **Google Gemini** and **OpenAI**. Your bookmark data is never harvested or sold.
-- **Automated Health & Deduplication Tools**: Background link health engine automatically identifies dead/broken URLs (status 404, 403, 500, timeouts) and redundant duplicate bookmarks.
-- **Zero Vendor Lock-In**: Because everything maps directly to real Chrome bookmarks and folders, your library remains 100% accessible even if the extension is uninstalled.
+- **Private & Local-First (BYO Keys / Local LLMs)**: Full support for local models via **Ollama** and **LM Studio**, or user-provided API keys for **Google Gemini** and **OpenAI**. Your bookmark data never touches proprietary third-party servers.
+- **Automated Health & Deduplication Tools**: Background link health engine automatically scans for dead or broken URLs (HTTP 404, 403, 500, timeouts), offers an ignored-sites list, and audits redundant duplicate bookmarks.
+- **Live Folder Tree & Safe Empty Folder Pruning**: Real-time visualization of your Chrome folder hierarchy with badging (`auto-sort`, `sync`). Detects and prunes empty folders in bulk while safeguarding protected staging and root directories.
+- **10-State Rolling Undo History**: Non-destructive operations with instant snapshot reversions—even allowing you to undo an undo.
+- **Cohesive Light & Dark Themes**: Fully polished interface with midnight dark mode and modern high-contrast light mode.
+- **Zero Vendor Lock-In**: Everything operates on native Chrome bookmarks and folders. If you ever uninstall the extension, your categorized bookmark hierarchy remains completely intact in Chrome.
 
 ---
 
@@ -145,6 +148,35 @@ bun run build:extension
 2. Enable the **"Developer mode"** toggle in the top-right corner.
 3. Click **"Load unpacked"** in the top-left corner.
 4. Select the `dist/` directory inside this repository.
+
+---
+
+## 🗺 Roadmap & Milestones
+
+- [x] **Phase 1: Foundation & Core Management (v0.1 – v0.4)**
+  - [x] React 19 + TypeScript + Tailwind CSS workspace
+  - [x] Native `chrome.bookmarks` API integration and tree navigation
+  - [x] Gemini API integration for auto-summarization and auto-tagging
+  - [x] 10-state rolling snapshot undo history
+
+- [x] **Phase 2: Local AI & Health Engine (v0.5)**
+  - [x] BYO-LLM support: Ollama, LM Studio, OpenAI-compatible endpoints
+  - [x] Background dead-link health scanner (404, 403, 500, timeouts) with site ignore list
+  - [x] Canonical URL duplicate finder and bulk deduplication
+  - [x] Persistent bulk summarization loop across view navigation
+
+- [x] **Phase 3: Native Sync & Agent Protocol (v0.6)**
+  - [x] Chrome shadow folder sync (`.ai_bookmark_metadata`) for zero-cost cross-device synchronization
+  - [x] Staging folder auto-organize (`ToSort`) with automatic rescue logic
+  - [x] Model Context Protocol (MCP) server published to npm (`ai-bookmarks-mcp`)
+  - [x] Live Chrome folder tree view with safe empty folder pruning
+  - [x] Modern light & midnight dark theme engine
+
+- [ ] **Phase 4: Future Horizons (Planned)**
+  - [ ] Built-in browser AI support via Chrome's Prompt API / Nano model (zero API keys required)
+  - [ ] Cross-browser support (Firefox MV3, Safari WebExtension)
+  - [ ] Scheduled background link health scans with badge notifications
+  - [ ] Multi-profile Chrome support for the MCP server
 
 ---
 
