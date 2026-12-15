@@ -1,5 +1,6 @@
 import { Clock, Database, History, RotateCcw, Trash2 } from "lucide-react";
 import { useAppContext } from "../store";
+import { getHistoryEntryCounts } from "../utils/historyDelta";
 
 export function HistoryView() {
 	const { history, revertToState, clearHistory } = useAppContext();
@@ -85,6 +86,8 @@ export function HistoryView() {
 					<div className="relative border-l-2 border-gray-200 dark:border-gray-800 ml-4 pl-6 space-y-6">
 						{history.map((entry, index) => {
 							const isCurrent = index === 0;
+							const { bookmarkCount, folderCount } =
+								getHistoryEntryCounts(entry);
 							return (
 								<div key={entry.id} className="relative group">
 									{/* Timeline point */}
@@ -117,11 +120,11 @@ export function HistoryView() {
 												</span>
 												<span>•</span>
 												<span className="font-mono text-[10px] bg-gray-50 dark:bg-gray-850 px-2 py-0.5 rounded border border-gray-100 dark:border-gray-800">
-													{entry.bookmarks.length} links
+													{bookmarkCount} links
 												</span>
 												<span>•</span>
 												<span className="font-mono text-[10px] bg-gray-50 dark:bg-gray-850 px-2 py-0.5 rounded border border-gray-100 dark:border-gray-800">
-													{entry.folders.length} folders
+													{folderCount} folders
 												</span>
 											</div>
 										</div>

@@ -33,6 +33,17 @@ import type {
 } from "./types";
 import { decryptSettings, encryptSettings } from "./utils/crypto";
 import { debugLog } from "./utils/debugLog";
+import {
+	computeStateHash,
+	createDebouncedPersister,
+	createDeltaHistoryEntry,
+	createDivergenceFallbackEntry,
+	createInitialHistoryEntry,
+	type DebouncedPersister,
+	HISTORY_PERSIST_DEBOUNCE_MS,
+	isDeltaHistoryEntry,
+	reconstructStateAtEntry,
+} from "./utils/historyDelta";
 import { isExtension } from "./utils/urlUtils";
 
 // Initial Data
@@ -264,11 +275,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 	const isReconcilingRef = React.useRef(false);
 	/** Guards settings persistence until the stored settings have been loaded. */
 	const settingsLoadedRef = React.useRef(false);
+	/** Guards history persistence until stored history has been loaded. */
+	const historyLoadedRef = React.useRef(false);
+	/** Tracks whether live bookmark/folder state has completed its initial load. */
+	const hasLoadedLiveStateRef = React.useRef(false);
 
 	const [history, setHistory] = useState<HistoryEntry[]>(() => {
+		if (isExtension) {
+			return [];
+		}
 		const saved = localStorage.getItem("bm_history");
 		return saved ? JSON.parse(saved) : [];
 	});
+
+	const bookmarksRef = React.useRef<Bookmark[]>(bookmarks);
+	bookmarksRef.current = bookmarks;
+	const foldersRef = React.useRef<Folder[]>(folders);
+	foldersRef.current = folders;
+	const historyRef = React.useRef<HistoryEntry[]>(history);
+	historyRef.current = history;
+	const maxHistoryEntriesRef = React.useRef<number>(
+		settings.maxHistoryEntries ?? 10,
+	);
+	maxHistoryEntriesRef.current = settings.maxHistoryEntries ?? 10;
+
+	const historyPersisterRef = React.useRef<DebouncedPersister<HistoryEntry[]>>(
+		createDebouncedPersister<HistoryEntry[]>(
+			(entries) => setStorageItem("bm_history", entries),
+			HISTORY_PERSIST_DEBOUNCE_MS,
+		),
+	);
 
 	const [ignoredSites, setIgnoredSites] = useState<string[]>([]);
 	const [healthScanHistory, setHealthScanHistory] = useState<
@@ -299,14 +335,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 		(bms: Bookmark[], fols: Folder[]) => {
 			setHistory((prev) => {
 				if (prev.length === 0) {
-					const entry: HistoryEntry = {
-						id: crypto.randomUUID(),
-						bookmarks: bms,
-						folders: fols,
-						timestamp: Date.now(),
-						description: "System initialized (Startup)",
-					};
-					return [entry];
+					const entry = createInitialHistoryEntry(bms, fols);
+					const next = [entry];
+					historyRef.current = next;
+					return next;
 				}
 				return prev;
 			});
@@ -314,8 +346,77 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 		[],
 	);
 
+	const reconcileHistoryWithLoadedState = useCallback(
+		(
+			loadedBookmarks: Bookmark[],
+			loadedFolders: Folder[],
+			isInitialLoad: boolean,
+			prevBookmarks: Bookmark[],
+			prevFolders: Folder[],
+		) => {
+			if (!historyLoadedRef.current) {
+				return;
+			}
+			const currentHistory = historyRef.current;
+			if (currentHistory.length === 0) {
+				initializeHistoryIfEmpty(loadedBookmarks, loadedFolders);
+				return;
+			}
+
+			const head = currentHistory[0];
+			const loadedHash = computeStateHash(loadedBookmarks, loadedFolders);
+			if (isDeltaHistoryEntry(head) && head.stateHash === loadedHash) {
+				return;
+			}
+
+			const maxEntries = maxHistoryEntriesRef.current;
+			if (isInitialLoad) {
+				// Only record an offline divergence fallback if the head is a v2 delta
+				// entry whose hash no longer matches the live Chrome bookmark tree.
+				if (
+					isDeltaHistoryEntry(head) &&
+					head.stateHash &&
+					head.stateHash !== loadedHash
+				) {
+					setHistory((prev) => {
+						const fallbackEntry = createDivergenceFallbackEntry(
+							"External Chrome bookmark sync",
+							loadedBookmarks,
+							loadedFolders,
+						);
+						const next = [fallbackEntry, ...prev].slice(0, maxEntries);
+						historyRef.current = next;
+						return next;
+					});
+				}
+				return;
+			}
+
+			// External change while the UI is open: we have both prior and new states
+			// in memory, so record a compact reverse delta to keep the chain lossless.
+			if (computeStateHash(prevBookmarks, prevFolders) !== loadedHash) {
+				setHistory((prev) => {
+					const entry = createDeltaHistoryEntry(
+						"External Chrome bookmark sync",
+						prevBookmarks,
+						prevFolders,
+						loadedBookmarks,
+						loadedFolders,
+					);
+					const next = [entry, ...prev].slice(0, maxEntries);
+					historyRef.current = next;
+					return next;
+				});
+			}
+		},
+		[initializeHistoryIfEmpty],
+	);
+
 	// Async data loader for extension / metadata merge
-	const loadData = useCallback(async () => {
+	const loadData = useCallback(async (): Promise<{
+		bookmarks: Bookmark[];
+		folders: Folder[];
+	}> => {
 		if (isExtension) {
 			try {
 				// 1. Instantly read local storage metadata cache (~1-2ms)
@@ -332,72 +433,99 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 					)) || {};
 
 				// 2. Fetch and display Chrome bookmarks tree immediately (<50ms initial render!)
-				chrome.bookmarks.getTree((tree) => {
-					const foldersList: Folder[] = [];
-					const bookmarksList: Bookmark[] = [];
+				const loaded = await new Promise<{
+					bookmarks: Bookmark[];
+					folders: Folder[];
+				}>((resolve) => {
+					chrome.bookmarks.getTree((tree) => {
+						const foldersList: Folder[] = [];
+						const bookmarksList: Bookmark[] = [];
 
-					const traverse = (node: chrome.bookmarks.BookmarkTreeNode) => {
-						// Filter out internal sync metadata folder so it never appears in the user UI
-						if (!node.url && node.title === METADATA_FOLDER_NAME) {
-							return;
-						}
-
-						const isRoot = node.id === "0" || !node.parentId;
-						if (!isRoot) {
-							const isFolder = !node.url;
-							const parentIdMapped =
-								node.parentId === "0" || !node.parentId ? null : node.parentId;
-
-							if (isFolder) {
-								const meta = localFoldersMeta[node.id] || {};
-								foldersList.push({
-									id: node.id,
-									parentId: parentIdMapped,
-									name: node.title,
-									promptContext: meta.promptContext || "",
-								});
-							} else {
-								const meta = localBookmarksMeta[node.id] || {};
-								bookmarksList.push({
-									id: node.id,
-									title: node.title,
-									url: node.url || "",
-									folderId: parentIdMapped,
-									tags: meta.tags || [],
-									summary: meta.summary || "",
-									dateAdded: node.dateAdded || Date.now(),
-									manuallyAssigned: meta.manuallyAssigned || false,
-									ignoredDead: meta.ignoredDead || false,
-									aiFailed: meta.aiFailed || false,
-									aiError: meta.aiError || "",
-									aiProcessingStartedAt: meta.aiProcessingStartedAt,
-								});
+						const traverse = (node: chrome.bookmarks.BookmarkTreeNode) => {
+							// Filter out internal sync metadata folder so it never appears in the user UI
+							if (!node.url && node.title === METADATA_FOLDER_NAME) {
+								return;
 							}
-						}
 
-						if (node.children) {
-							for (const child of node.children) {
-								traverse(child);
+							const isRoot = node.id === "0" || !node.parentId;
+							if (!isRoot) {
+								const isFolder = !node.url;
+								const parentIdMapped =
+									node.parentId === "0" || !node.parentId
+										? null
+										: node.parentId;
+
+								if (isFolder) {
+									const meta = localFoldersMeta[node.id] || {};
+									foldersList.push({
+										id: node.id,
+										parentId: parentIdMapped,
+										name: node.title,
+										promptContext: meta.promptContext || "",
+									});
+								} else {
+									const meta = localBookmarksMeta[node.id] || {};
+									bookmarksList.push({
+										id: node.id,
+										title: node.title,
+										url: node.url || "",
+										folderId: parentIdMapped,
+										tags: meta.tags || [],
+										summary: meta.summary || "",
+										dateAdded: node.dateAdded || Date.now(),
+										manuallyAssigned: meta.manuallyAssigned || false,
+										ignoredDead: meta.ignoredDead || false,
+										aiFailed: meta.aiFailed || false,
+										aiError: meta.aiError || "",
+										aiProcessingStartedAt: meta.aiProcessingStartedAt,
+									});
+								}
 							}
+
+							if (node.children) {
+								for (const child of node.children) {
+									traverse(child);
+								}
+							}
+						};
+
+						if (tree && tree.length > 0) {
+							traverse(tree[0]);
 						}
-					};
 
-					if (tree && tree.length > 0) {
-						traverse(tree[0]);
-					}
+						const wasInitialLoad = !hasLoadedLiveStateRef.current;
+						const prevBookmarks = bookmarksRef.current;
+						const prevFolders = foldersRef.current;
 
-					setBookmarks(bookmarksList);
-					setFolders(foldersList);
-					initializeHistoryIfEmpty(bookmarksList, foldersList);
+						bookmarksRef.current = bookmarksList;
+						foldersRef.current = foldersList;
+						hasLoadedLiveStateRef.current = true;
+						setBookmarks(bookmarksList);
+						setFolders(foldersList);
 
-					getStorageItem("bm_blueprint_folders").then((savedAiFolders) => {
-						if (savedAiFolders) {
-							setAiFolders(savedAiFolders);
-						} else {
-							const initialAiFolders = foldersList.map((f) => ({ ...f }));
-							setAiFolders(initialAiFolders);
-							setStorageItem("bm_blueprint_folders", initialAiFolders);
+						if (!isReconcilingRef.current) {
+							reconcileHistoryWithLoadedState(
+								bookmarksList,
+								foldersList,
+								wasInitialLoad,
+								prevBookmarks,
+								prevFolders,
+							);
 						}
+
+						getStorageItem<Folder[]>("bm_blueprint_folders").then(
+							(savedAiFolders) => {
+								if (savedAiFolders) {
+									setAiFolders(savedAiFolders);
+								} else {
+									const initialAiFolders = foldersList.map((f) => ({ ...f }));
+									setAiFolders(initialAiFolders);
+									setStorageItem("bm_blueprint_folders", initialAiFolders);
+								}
+							},
+						);
+
+						resolve({ bookmarks: bookmarksList, folders: foldersList });
 					});
 				});
 
@@ -469,8 +597,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 				})().catch((err) => {
 					console.warn("[SyncStorage] Background shadow sync error:", err);
 				});
+				return loaded;
 			} catch (err) {
 				console.error("Error loading bookmarks from Chrome API", err);
+				return {
+					bookmarks: bookmarksRef.current,
+					folders: foldersRef.current,
+				};
 			}
 		} else {
 			// Sandbox fallback loading
@@ -483,8 +616,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 			let foldersList: Folder[] = savedFolders ? JSON.parse(savedFolders) : [];
 
 			const bookmarksMeta =
-				(await getStorageItem("bm_metadata_bookmarks")) || {};
-			const foldersMeta = (await getStorageItem("bm_metadata_folders")) || {};
+				(await getStorageItem<
+					Record<string, BookmarkMetaItem & { aiProcessingStartedAt?: number }>
+				>("bm_metadata_bookmarks")) || {};
+			const foldersMeta =
+				(await getStorageItem<Record<string, FolderMetaItem>>(
+					"bm_metadata_folders",
+				)) || {};
 
 			bookmarksList = bookmarksList.map((bm) => {
 				const meta = bookmarksMeta[bm.id] || {};
@@ -509,11 +647,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 				};
 			});
 
+			const wasInitialLoad = !hasLoadedLiveStateRef.current;
+			const prevBookmarks = bookmarksRef.current;
+			const prevFolders = foldersRef.current;
+
+			bookmarksRef.current = bookmarksList;
+			foldersRef.current = foldersList;
+			hasLoadedLiveStateRef.current = true;
 			setBookmarks(bookmarksList);
 			setFolders(foldersList);
-			initializeHistoryIfEmpty(bookmarksList, foldersList);
+			reconcileHistoryWithLoadedState(
+				bookmarksList,
+				foldersList,
+				wasInitialLoad,
+				prevBookmarks,
+				prevFolders,
+			);
 
-			const savedAiFolders = await getStorageItem("bm_blueprint_folders");
+			const savedAiFolders = await getStorageItem<Folder[]>(
+				"bm_blueprint_folders",
+			);
 			if (savedAiFolders) {
 				setAiFolders(savedAiFolders);
 			} else {
@@ -521,8 +674,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 				setAiFolders(initialAiFolders);
 				await setStorageItem("bm_blueprint_folders", initialAiFolders);
 			}
+
+			return { bookmarks: bookmarksList, folders: foldersList };
 		}
-	}, [initializeHistoryIfEmpty]);
+	}, [reconcileHistoryWithLoadedState]);
 
 	// Save updates in sandbox mode to localStorage
 	useEffect(() => {
@@ -548,11 +703,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 			// worker would read a blank monitoredFolderId).
 			settingsLoadedRef.current = true;
 		});
-		getStorageItem<HistoryEntry[]>("bm_history").then((savedHistory) => {
-			if (savedHistory) {
-				setHistory(savedHistory);
-			}
-		});
+		getStorageItem<HistoryEntry[]>("bm_history")
+			.then((savedHistory) => {
+				historyLoadedRef.current = true;
+				if (savedHistory && savedHistory.length > 0) {
+					historyRef.current = savedHistory;
+					setHistory(savedHistory);
+					if (hasLoadedLiveStateRef.current) {
+						reconcileHistoryWithLoadedState(
+							bookmarksRef.current,
+							foldersRef.current,
+							true,
+							bookmarksRef.current,
+							foldersRef.current,
+						);
+					}
+				} else if (hasLoadedLiveStateRef.current) {
+					initializeHistoryIfEmpty(bookmarksRef.current, foldersRef.current);
+				}
+			})
+			.catch((err) => {
+				console.error("[Store] Failed to load bm_history:", err);
+				historyLoadedRef.current = true;
+			});
 		getStorageItem<string[]>("bm_ignored_sites").then((saved) => {
 			if (saved) {
 				setIgnoredSites(saved);
@@ -572,7 +745,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 				}
 			},
 		);
-	}, []);
+	}, [initializeHistoryIfEmpty, reconcileHistoryWithLoadedState]);
 
 	useEffect(() => {
 		if (settingsLoadedRef.current) {
@@ -588,8 +761,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 	}, [settings]);
 
 	useEffect(() => {
-		setStorageItem("bm_history", history);
+		historyRef.current = history;
+		if (!historyLoadedRef.current) {
+			return;
+		}
+		historyPersisterRef.current.schedule(history);
 	}, [history]);
+
+	useEffect(() => {
+		const handleVisibilityChange = () => {
+			if (document.visibilityState === "hidden") {
+				historyPersisterRef.current.flush();
+			}
+		};
+		const handleBeforeUnload = () => {
+			historyPersisterRef.current.flush();
+		};
+
+		document.addEventListener("visibilitychange", handleVisibilityChange);
+		globalThis.addEventListener("beforeunload", handleBeforeUnload);
+
+		return () => {
+			document.removeEventListener("visibilitychange", handleVisibilityChange);
+			globalThis.removeEventListener("beforeunload", handleBeforeUnload);
+			historyPersisterRef.current.flush();
+		};
+	}, []);
 
 	useEffect(() => {
 		setStorageItem("bm_ignored_sites", ignoredSites);
@@ -606,18 +803,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 	const pushHistory = useCallback(
 		(
 			description: string,
-			currentBookmarks: Bookmark[],
-			currentFolders: Folder[],
+			beforeBookmarks: readonly Bookmark[],
+			beforeFolders: readonly Folder[],
+			afterBookmarks: readonly Bookmark[],
+			afterFolders: readonly Folder[],
 		) => {
+			const maxEntries = settings.maxHistoryEntries ?? 10;
 			setHistory((prev) => {
-				const entry: HistoryEntry = {
-					id: crypto.randomUUID(),
-					bookmarks: currentBookmarks,
-					folders: currentFolders,
-					timestamp: Date.now(),
+				const entry = createDeltaHistoryEntry(
 					description,
-				};
-				return [entry, ...prev].slice(0, settings.maxHistoryEntries || 10);
+					beforeBookmarks,
+					beforeFolders,
+					afterBookmarks,
+					afterFolders,
+				);
+				const next = [entry, ...prev].slice(0, maxEntries);
+				historyRef.current = next;
+				return next;
 			});
 		},
 		[settings.maxHistoryEntries],
@@ -625,6 +827,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 
 	const addBookmark = (bookmark: Bookmark) => {
 		if (isExtension) {
+			const prevBookmarks = bookmarksRef.current;
+			const prevFolders = foldersRef.current;
 			isReconcilingRef.current = true;
 			const parentId = bookmark.folderId || undefined;
 			chrome.bookmarks.create(
@@ -642,7 +846,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 						);
 						return;
 					}
-					getStorageItem("bm_metadata_bookmarks").then((currentMeta) => {
+					getStorageItem<Record<string, BookmarkMetaItem>>(
+						"bm_metadata_bookmarks",
+					).then((currentMeta) => {
 						const meta = currentMeta || {};
 						meta[created.id] = {
 							tags: bookmark.tags || [],
@@ -651,11 +857,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 							ignoredDead: bookmark.ignoredDead || false,
 						};
 						setStorageItem("bm_metadata_bookmarks", meta).then(async () => {
-							await loadData();
+							const loaded = await loadData();
 							pushHistory(
 								`Added bookmark: ${bookmark.title}`,
-								bookmarks,
-								folders,
+								prevBookmarks,
+								prevFolders,
+								loaded.bookmarks,
+								loaded.folders,
 							);
 							isReconcilingRef.current = false;
 							// Do NOT auto-organize here: chrome.bookmarks.create above
@@ -672,7 +880,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 				...bookmark,
 				id: bookmark.id || crypto.randomUUID(),
 			};
-			getStorageItem("bm_metadata_bookmarks").then((currentMeta) => {
+			const prevBookmarks = bookmarksRef.current;
+			const prevFolders = foldersRef.current;
+			const nextBookmarks = [newBookmark, ...prevBookmarks];
+			bookmarksRef.current = nextBookmarks;
+			pushHistory(
+				`Added bookmark: ${newBookmark.title}`,
+				prevBookmarks,
+				prevFolders,
+				nextBookmarks,
+				prevFolders,
+			);
+			setBookmarks(nextBookmarks);
+
+			getStorageItem<Record<string, BookmarkMetaItem>>(
+				"bm_metadata_bookmarks",
+			).then((currentMeta) => {
 				const meta = currentMeta || {};
 				meta[newBookmark.id] = {
 					tags: newBookmark.tags || [],
@@ -681,12 +904,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 					ignoredDead: newBookmark.ignoredDead || false,
 				};
 				setStorageItem("bm_metadata_bookmarks", meta).then(() => {
-					pushHistory(
-						`Added bookmark: ${newBookmark.title}`,
-						bookmarks,
-						folders,
-					);
-					setBookmarks((prev) => [newBookmark, ...prev]);
 					triggerAutoOrganize(
 						newBookmark.id,
 						newBookmark.title,
@@ -700,9 +917,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 
 	const updateBookmark = useCallback(
 		(id: string, updates: Partial<Bookmark>) => {
-			const bm = bookmarks.find((b) => b.id === id);
+			const prevBookmarks = bookmarksRef.current;
+			const prevFolders = foldersRef.current;
+			const bm = prevBookmarks.find((b) => b.id === id);
 			if (!bm) return;
-			pushHistory(`Updated bookmark: ${bm.title}`, bookmarks, folders);
 
 			if (isExtension) {
 				isReconcilingRef.current = true;
@@ -737,36 +955,43 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 					updates.manuallyAssigned !== undefined ||
 					updates.ignoredDead !== undefined
 				) {
-					const metadataPromise = getStorageItem("bm_metadata_bookmarks").then(
-						(currentMeta) => {
-							const meta = currentMeta || {};
-							meta[id] = {
-								tags:
-									updates.tags !== undefined
-										? updates.tags
-										: meta[id]?.tags || [],
-								summary:
-									updates.summary !== undefined
-										? updates.summary
-										: meta[id]?.summary || "",
-								manuallyAssigned:
-									updates.manuallyAssigned !== undefined
-										? updates.manuallyAssigned
-										: meta[id]?.manuallyAssigned || false,
-								ignoredDead:
-									updates.ignoredDead !== undefined
-										? updates.ignoredDead
-										: meta[id]?.ignoredDead || false,
-							};
-							return setStorageItem("bm_metadata_bookmarks", meta);
-						},
-					);
+					const metadataPromise = getStorageItem<
+						Record<string, BookmarkMetaItem>
+					>("bm_metadata_bookmarks").then((currentMeta) => {
+						const meta = currentMeta || {};
+						meta[id] = {
+							tags:
+								updates.tags !== undefined
+									? updates.tags
+									: meta[id]?.tags || [],
+							summary:
+								updates.summary !== undefined
+									? updates.summary
+									: meta[id]?.summary || "",
+							manuallyAssigned:
+								updates.manuallyAssigned !== undefined
+									? updates.manuallyAssigned
+									: meta[id]?.manuallyAssigned || false,
+							ignoredDead:
+								updates.ignoredDead !== undefined
+									? updates.ignoredDead
+									: meta[id]?.ignoredDead || false,
+						};
+						return setStorageItem("bm_metadata_bookmarks", meta);
+					});
 					promises.push(metadataPromise);
 				}
 
 				Promise.all(promises)
 					.then(async () => {
-						await loadData();
+						const loaded = await loadData();
+						pushHistory(
+							`Updated bookmark: ${bm.title}`,
+							prevBookmarks,
+							prevFolders,
+							loaded.bookmarks,
+							loaded.folders,
+						);
 						isReconcilingRef.current = false;
 					})
 					.catch((err) => {
@@ -774,7 +999,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 						console.error("Error updating bookmark:", err);
 					});
 			} else {
-				getStorageItem("bm_metadata_bookmarks").then((currentMeta) => {
+				const nextBookmarks = prevBookmarks.map((b) =>
+					b.id === id ? { ...b, ...updates } : b,
+				);
+				bookmarksRef.current = nextBookmarks;
+				pushHistory(
+					`Updated bookmark: ${bm.title}`,
+					prevBookmarks,
+					prevFolders,
+					nextBookmarks,
+					prevFolders,
+				);
+				setBookmarks(nextBookmarks);
+
+				getStorageItem<Record<string, BookmarkMetaItem>>(
+					"bm_metadata_bookmarks",
+				).then((currentMeta) => {
 					const meta = currentMeta || {};
 					meta[id] = {
 						tags:
@@ -792,15 +1032,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 								? updates.ignoredDead
 								: meta[id]?.ignoredDead || false,
 					};
-					setStorageItem("bm_metadata_bookmarks", meta).then(() => {
-						setBookmarks((prev) =>
-							prev.map((b) => (b.id === id ? { ...b, ...updates } : b)),
-						);
-					});
+					setStorageItem("bm_metadata_bookmarks", meta);
 				});
 			}
 		},
-		[bookmarks, folders, loadData, pushHistory],
+		[loadData, pushHistory],
 	);
 
 	const handleBulkSummarize = useCallback(
@@ -880,13 +1116,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 	}, []);
 
 	const deleteBookmark = (id: string) => {
-		const bm = bookmarks.find((b) => b.id === id);
-		pushHistory(`Deleted bookmark: ${bm ? bm.title : id}`, bookmarks, folders);
+		const prevBookmarks = bookmarksRef.current;
+		const prevFolders = foldersRef.current;
+		const bm = prevBookmarks.find((b) => b.id === id);
+		const description = `Deleted bookmark: ${bm ? bm.title : id}`;
 
 		if (isExtension) {
 			isReconcilingRef.current = true;
 			safeBmRemove(id, () => {
-				getStorageItem("bm_metadata_bookmarks").then((currentMeta) => {
+				getStorageItem<Record<string, BookmarkMetaItem>>(
+					"bm_metadata_bookmarks",
+				).then((currentMeta) => {
 					let deletePromise = Promise.resolve();
 					if (currentMeta?.[id]) {
 						delete currentMeta[id];
@@ -897,7 +1137,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 					}
 					deletePromise
 						.then(async () => {
-							await loadData();
+							const loaded = await loadData();
+							pushHistory(
+								description,
+								prevBookmarks,
+								prevFolders,
+								loaded.bookmarks,
+								loaded.folders,
+							);
 							isReconcilingRef.current = false;
 						})
 						.catch((err) => {
@@ -907,12 +1154,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 				});
 			});
 		} else {
-			getStorageItem("bm_metadata_bookmarks").then((currentMeta) => {
+			const nextBookmarks = prevBookmarks.filter((b) => b.id !== id);
+			bookmarksRef.current = nextBookmarks;
+			pushHistory(
+				description,
+				prevBookmarks,
+				prevFolders,
+				nextBookmarks,
+				prevFolders,
+			);
+			setBookmarks(nextBookmarks);
+
+			getStorageItem<Record<string, BookmarkMetaItem>>(
+				"bm_metadata_bookmarks",
+			).then((currentMeta) => {
 				if (currentMeta?.[id]) {
 					delete currentMeta[id];
 					setStorageItem("bm_metadata_bookmarks", currentMeta);
 				}
-				setBookmarks((prev) => prev.filter((b) => b.id !== id));
 			});
 		}
 	};
@@ -921,15 +1180,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 		newBookmarks: Bookmark[],
 		description: string,
 	) => {
-		pushHistory(description, bookmarks, folders);
+		const prevBookmarks = bookmarksRef.current;
+		const prevFolders = foldersRef.current;
+
 		if (isExtension) {
 			isReconcilingRef.current = true;
 			const promises: Promise<unknown>[] = [];
 
-			getStorageItem("bm_metadata_bookmarks").then((currentMeta) => {
+			getStorageItem<Record<string, BookmarkMetaItem>>(
+				"bm_metadata_bookmarks",
+			).then((currentMeta) => {
 				const meta = currentMeta || {};
 				newBookmarks.forEach((newBm) => {
-					const oldBm = bookmarks.find((b) => b.id === newBm.id);
+					const oldBm = prevBookmarks.find((b) => b.id === newBm.id);
 					if (!oldBm) return;
 
 					if (newBm.title !== oldBm.title || newBm.url !== oldBm.url) {
@@ -971,7 +1234,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 
 				Promise.all(promises)
 					.then(async () => {
-						await loadData();
+						const loaded = await loadData();
+						pushHistory(
+							description,
+							prevBookmarks,
+							prevFolders,
+							loaded.bookmarks,
+							loaded.folders,
+						);
 						isReconcilingRef.current = false;
 					})
 					.catch((err) => {
@@ -980,7 +1250,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 					});
 			});
 		} else {
-			getStorageItem("bm_metadata_bookmarks").then((currentMeta) => {
+			bookmarksRef.current = newBookmarks;
+			pushHistory(
+				description,
+				prevBookmarks,
+				prevFolders,
+				newBookmarks,
+				prevFolders,
+			);
+			setBookmarks(newBookmarks);
+
+			getStorageItem<Record<string, BookmarkMetaItem>>(
+				"bm_metadata_bookmarks",
+			).then((currentMeta) => {
 				const meta = currentMeta || {};
 				newBookmarks.forEach((bm) => {
 					meta[bm.id] = {
@@ -996,15 +1278,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 								: meta[bm.id]?.ignoredDead || false,
 					};
 				});
-				setStorageItem("bm_metadata_bookmarks", meta).then(() => {
-					setBookmarks(newBookmarks);
-				});
+				setStorageItem("bm_metadata_bookmarks", meta);
 			});
 		}
 	};
 
 	const bulkDeleteBookmarks = (ids: string[], description: string) => {
-		pushHistory(description, bookmarks, folders);
+		const prevBookmarks = bookmarksRef.current;
+		const prevFolders = foldersRef.current;
+
 		if (isExtension) {
 			isReconcilingRef.current = true;
 			const removePromises = ids.map((id) => {
@@ -1014,7 +1296,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 			});
 
 			Promise.all(removePromises).then(() => {
-				getStorageItem("bm_metadata_bookmarks").then((currentMeta) => {
+				getStorageItem<Record<string, BookmarkMetaItem>>(
+					"bm_metadata_bookmarks",
+				).then((currentMeta) => {
 					if (currentMeta) {
 						for (const id of ids) {
 							delete currentMeta[id];
@@ -1026,7 +1310,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 
 					deletePromise
 						.then(async () => {
-							await loadData();
+							const loaded = await loadData();
+							pushHistory(
+								description,
+								prevBookmarks,
+								prevFolders,
+								loaded.bookmarks,
+								loaded.folders,
+							);
 							isReconcilingRef.current = false;
 						})
 						.catch((err) => {
@@ -1036,14 +1327,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 				});
 			});
 		} else {
-			getStorageItem("bm_metadata_bookmarks").then((currentMeta) => {
+			const idSet = new Set(ids);
+			const nextBookmarks = prevBookmarks.filter((b) => !idSet.has(b.id));
+			bookmarksRef.current = nextBookmarks;
+			pushHistory(
+				description,
+				prevBookmarks,
+				prevFolders,
+				nextBookmarks,
+				prevFolders,
+			);
+			setBookmarks(nextBookmarks);
+
+			getStorageItem<Record<string, BookmarkMetaItem>>(
+				"bm_metadata_bookmarks",
+			).then((currentMeta) => {
 				if (currentMeta) {
 					ids.forEach((id) => {
 						delete currentMeta[id];
 					});
 					setStorageItem("bm_metadata_bookmarks", currentMeta);
 				}
-				setBookmarks((prev) => prev.filter((b) => !ids.includes(b.id)));
 			});
 		}
 	};
@@ -1052,6 +1356,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 		(folder: Omit<Folder, "id"> & { id?: string }): Promise<string> => {
 			return new Promise((resolve) => {
 				const folderId = folder.id || crypto.randomUUID();
+				const prevBookmarks = bookmarksRef.current;
+				const prevFolders = foldersRef.current;
 				if (isExtension) {
 					isReconcilingRef.current = true;
 					chrome.bookmarks.create(
@@ -1069,17 +1375,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 								resolve("");
 								return;
 							}
-							getStorageItem("bm_metadata_folders").then((currentMeta) => {
+							getStorageItem<Record<string, FolderMetaItem>>(
+								"bm_metadata_folders",
+							).then((currentMeta) => {
 								const meta = currentMeta || {};
 								meta[created.id] = {
 									promptContext: folder.promptContext || "",
 								};
 								setStorageItem("bm_metadata_folders", meta).then(async () => {
-									await loadData();
+									const loaded = await loadData();
 									pushHistory(
 										`Added folder: ${folder.name}`,
-										bookmarks,
-										folders,
+										prevBookmarks,
+										prevFolders,
+										loaded.bookmarks,
+										loaded.folders,
 									);
 									isReconcilingRef.current = false;
 									resolve(created.id);
@@ -1094,31 +1404,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 						promptContext: folder.promptContext || "",
 						id: folderId,
 					};
-					getStorageItem("bm_metadata_folders").then((currentMeta) => {
+					const nextFolders = [...prevFolders, newFolder];
+					foldersRef.current = nextFolders;
+					pushHistory(
+						`Added folder: ${newFolder.name}`,
+						prevBookmarks,
+						prevFolders,
+						prevBookmarks,
+						nextFolders,
+					);
+					setFolders(nextFolders);
+
+					getStorageItem<Record<string, FolderMetaItem>>(
+						"bm_metadata_folders",
+					).then((currentMeta) => {
 						const meta = currentMeta || {};
 						meta[newFolder.id] = {
 							promptContext: newFolder.promptContext || "",
 						};
 						setStorageItem("bm_metadata_folders", meta).then(() => {
-							pushHistory(
-								`Added folder: ${newFolder.name}`,
-								bookmarks,
-								folders,
-							);
-							setFolders((prev) => [...prev, newFolder]);
 							resolve(newFolder.id);
 						});
 					});
 				}
 			});
 		},
-		[bookmarks, folders, loadData, pushHistory],
+		[loadData, pushHistory],
 	);
 
 	const updateFolder = (id: string, updates: Partial<Folder>) => {
-		const fol = folders.find((f) => f.id === id);
+		const prevBookmarks = bookmarksRef.current;
+		const prevFolders = foldersRef.current;
+		const fol = prevFolders.find((f) => f.id === id);
 		if (!fol) return;
-		pushHistory(`Updated folder: ${fol.name}`, bookmarks, folders);
+		const description = `Updated folder: ${fol.name}`;
 
 		if (isExtension) {
 			isReconcilingRef.current = true;
@@ -1141,21 +1460,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 			}
 
 			if (updates.promptContext !== undefined) {
-				const metadataPromise = getStorageItem("bm_metadata_folders").then(
-					(currentMeta) => {
-						const meta = currentMeta || {};
-						meta[id] = {
-							promptContext: updates.promptContext || "",
-						};
-						return setStorageItem("bm_metadata_folders", meta);
-					},
-				);
+				const metadataPromise = getStorageItem<Record<string, FolderMetaItem>>(
+					"bm_metadata_folders",
+				).then((currentMeta) => {
+					const meta = currentMeta || {};
+					meta[id] = {
+						promptContext: updates.promptContext || "",
+					};
+					return setStorageItem("bm_metadata_folders", meta);
+				});
 				promises.push(metadataPromise);
 			}
 
 			Promise.all(promises)
 				.then(async () => {
-					await loadData();
+					const loaded = await loadData();
+					pushHistory(
+						description,
+						prevBookmarks,
+						prevFolders,
+						loaded.bookmarks,
+						loaded.folders,
+					);
 					isReconcilingRef.current = false;
 				})
 				.catch((err) => {
@@ -1163,7 +1489,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 					console.error("Error updating folder:", err);
 				});
 		} else {
-			getStorageItem("bm_metadata_folders").then((currentMeta) => {
+			const nextFolders = prevFolders.map((f) =>
+				f.id === id ? { ...f, ...updates } : f,
+			);
+			foldersRef.current = nextFolders;
+			pushHistory(
+				description,
+				prevBookmarks,
+				prevFolders,
+				prevBookmarks,
+				nextFolders,
+			);
+			setFolders(nextFolders);
+
+			getStorageItem<Record<string, FolderMetaItem>>(
+				"bm_metadata_folders",
+			).then((currentMeta) => {
 				const meta = currentMeta || {};
 				meta[id] = {
 					promptContext:
@@ -1171,19 +1512,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 							? updates.promptContext
 							: meta[id]?.promptContext || "",
 				};
-				setStorageItem("bm_metadata_folders", meta).then(() => {
-					setFolders((prev) =>
-						prev.map((f) => (f.id === id ? { ...f, ...updates } : f)),
-					);
-				});
+				setStorageItem("bm_metadata_folders", meta);
 			});
 		}
 	};
 
 	const deleteFolder = (id: string) => {
-		const fol = folders.find((f) => f.id === id);
+		const prevBookmarks = bookmarksRef.current;
+		const prevFolders = foldersRef.current;
+		const fol = prevFolders.find((f) => f.id === id);
 		if (!fol) return;
-		pushHistory(`Deleted folder: ${fol.name}`, bookmarks, folders);
+		const description = `Deleted folder: ${fol.name}`;
 
 		if (isExtension) {
 			isReconcilingRef.current = true;
@@ -1200,7 +1539,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 
 					Promise.all(movePromises).then(() => {
 						safeBmRemove(id, () => {
-							getStorageItem("bm_metadata_folders").then((currentMeta) => {
+							getStorageItem<Record<string, FolderMetaItem>>(
+								"bm_metadata_folders",
+							).then((currentMeta) => {
 								let deletePromise = Promise.resolve();
 								if (currentMeta?.[id]) {
 									delete currentMeta[id];
@@ -1211,7 +1552,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 								}
 								deletePromise
 									.then(async () => {
-										await loadData();
+										const loaded = await loadData();
+										pushHistory(
+											description,
+											prevBookmarks,
+											prevFolders,
+											loaded.bookmarks,
+											loaded.folders,
+										);
 										isReconcilingRef.current = false;
 									})
 									.catch((err) => {
@@ -1226,34 +1574,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 				}
 			});
 		} else {
-			getStorageItem("bm_metadata_folders").then((currentMeta) => {
+			// Promote child folders when parent is deleted in sandbox mode
+			const nextFolders = prevFolders
+				.filter((f) => f.id !== id)
+				.map((f) => (f.parentId === id ? { ...f, parentId: fol.parentId } : f));
+			const nextBookmarks = prevBookmarks.map((b) =>
+				b.folderId === id ? { ...b, folderId: null } : b,
+			);
+			foldersRef.current = nextFolders;
+			bookmarksRef.current = nextBookmarks;
+			pushHistory(
+				description,
+				prevBookmarks,
+				prevFolders,
+				nextBookmarks,
+				nextFolders,
+			);
+			setFolders(nextFolders);
+			setBookmarks(nextBookmarks);
+
+			getStorageItem<Record<string, FolderMetaItem>>(
+				"bm_metadata_folders",
+			).then((currentMeta) => {
 				if (currentMeta?.[id]) {
 					delete currentMeta[id];
 					setStorageItem("bm_metadata_folders", currentMeta);
 				}
-				// Promote child folders when parent is deleted in sandbox mode
-				setFolders((prev) =>
-					prev
-						.filter((f) => f.id !== id)
-						.map((f) =>
-							f.parentId === id ? { ...f, parentId: fol.parentId } : f,
-						),
-				);
-				setBookmarks((prev) =>
-					prev.map((b) => (b.folderId === id ? { ...b, folderId: null } : b)),
-				);
 			});
 		}
 	};
 
 	const bulkDeleteFolders = (ids: string[], description: string) => {
-		pushHistory(description, bookmarks, folders);
+		const prevBookmarks = bookmarksRef.current;
+		const prevFolders = foldersRef.current;
 		const emptyFolderIds = new Set(ids);
 		if (isExtension) {
 			isReconcilingRef.current = true;
 			// Filter target folders to locate root-most folders to delete in one go
 			const rootMostIds = ids.filter((id) => {
-				const fol = folders.find((f) => f.id === id);
+				const fol = prevFolders.find((f) => f.id === id);
 				return !fol?.parentId || !emptyFolderIds.has(fol.parentId);
 			});
 
@@ -1264,7 +1623,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 			});
 
 			Promise.all(removePromises).then(() => {
-				getStorageItem("bm_metadata_folders").then((currentMeta) => {
+				getStorageItem<Record<string, FolderMetaItem>>(
+					"bm_metadata_folders",
+				).then((currentMeta) => {
 					if (currentMeta) {
 						for (const id of ids) {
 							delete currentMeta[id];
@@ -1276,7 +1637,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 
 					deletePromise
 						.then(async () => {
-							await loadData();
+							const loaded = await loadData();
+							pushHistory(
+								description,
+								prevBookmarks,
+								prevFolders,
+								loaded.bookmarks,
+								loaded.folders,
+							);
 							isReconcilingRef.current = false;
 						})
 						.catch((err) => {
@@ -1286,21 +1654,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 				});
 			});
 		} else {
-			getStorageItem("bm_metadata_folders").then((currentMeta) => {
+			const nextFolders = prevFolders.filter((f) => !emptyFolderIds.has(f.id));
+			const nextBookmarks = prevBookmarks.map((b) =>
+				b.folderId && emptyFolderIds.has(b.folderId)
+					? { ...b, folderId: null }
+					: b,
+			);
+			foldersRef.current = nextFolders;
+			bookmarksRef.current = nextBookmarks;
+			pushHistory(
+				description,
+				prevBookmarks,
+				prevFolders,
+				nextBookmarks,
+				nextFolders,
+			);
+			setFolders(nextFolders);
+			setBookmarks(nextBookmarks);
+
+			getStorageItem<Record<string, FolderMetaItem>>(
+				"bm_metadata_folders",
+			).then((currentMeta) => {
 				if (currentMeta) {
 					ids.forEach((id) => {
 						delete currentMeta[id];
 					});
 					setStorageItem("bm_metadata_folders", currentMeta);
 				}
-				setFolders((prev) => prev.filter((f) => !ids.includes(f.id)));
-				setBookmarks((prev) =>
-					prev.map((b) =>
-						b.folderId && ids.includes(b.folderId)
-							? { ...b, folderId: null }
-							: b,
-					),
-				);
 			});
 		}
 	};
@@ -1474,33 +1854,87 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 	};
 
 	const revertToState = async (id: string) => {
-		const entry = history.find((h) => h.id === id);
+		const currentHistory = historyRef.current;
+		const entry = currentHistory.find((h) => h.id === id);
 		if (!entry) return;
-		pushHistory(`Reverted to: ${entry.description}`, bookmarks, folders);
+
+		const prevBookmarks = bookmarksRef.current;
+		const prevFolders = foldersRef.current;
+		const reconstructed = reconstructStateAtEntry(
+			currentHistory,
+			id,
+			prevBookmarks,
+			prevFolders,
+		);
+		if (!reconstructed) return;
+
+		const description = `Reverted to: ${entry.description}`;
 
 		if (isExtension) {
 			isReconcilingRef.current = true;
 			try {
-				await revertChromeBookmarks(entry.bookmarks, entry.folders);
-				await loadData();
+				await revertChromeBookmarks(
+					reconstructed.bookmarks,
+					reconstructed.folders,
+				);
+				const loaded = await loadData();
+				pushHistory(
+					description,
+					prevBookmarks,
+					prevFolders,
+					loaded.bookmarks,
+					loaded.folders,
+				);
 			} catch (err) {
 				console.error("Error during bookmarks revert reconciliation:", err);
 			} finally {
 				isReconcilingRef.current = false;
 			}
 		} else {
-			setBookmarks(entry.bookmarks);
-			setFolders(entry.folders);
+			bookmarksRef.current = reconstructed.bookmarks;
+			foldersRef.current = reconstructed.folders;
+			pushHistory(
+				description,
+				prevBookmarks,
+				prevFolders,
+				reconstructed.bookmarks,
+				reconstructed.folders,
+			);
+			setBookmarks(reconstructed.bookmarks);
+			setFolders(reconstructed.folders);
+
+			const bmsMeta: Record<string, BookmarkMetaItem> = {};
+			for (const bm of reconstructed.bookmarks) {
+				bmsMeta[bm.id] = {
+					tags: bm.tags || [],
+					summary: bm.summary || "",
+					manuallyAssigned: bm.manuallyAssigned || false,
+					ignoredDead: bm.ignoredDead || false,
+				};
+			}
+			const folsMeta: Record<string, FolderMetaItem> = {};
+			for (const fol of reconstructed.folders) {
+				folsMeta[fol.id] = {
+					promptContext: fol.promptContext || "",
+				};
+			}
+			setStorageItem("bm_metadata_bookmarks", bmsMeta);
+			setStorageItem("bm_metadata_folders", folsMeta);
 		}
 	};
 
 	const clearHistory = () => {
+		historyRef.current = [];
 		setHistory([]);
+		historyPersisterRef.current.flushImmediate([]);
 	};
 
 	const injectPresetData = (name: string, bms: Bookmark[], fols: Folder[]) => {
-		pushHistory(`Injected preset: ${name}`, bookmarks, folders);
+		const prevBookmarks = bookmarksRef.current;
+		const prevFolders = foldersRef.current;
+		const description = `Injected preset: ${name}`;
 		if (isExtension) {
+			isReconcilingRef.current = true;
 			chrome.bookmarks.create(
 				{
 					parentId: "1",
@@ -1537,7 +1971,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 									folderIdMap[f.id] = createdFolder.id;
 
 									const currentFoldersMeta =
-										(await getStorageItem("bm_metadata_folders")) || {};
+										(await getStorageItem<Record<string, FolderMetaItem>>(
+											"bm_metadata_folders",
+										)) || {};
 									currentFoldersMeta[createdFolder.id] = {
 										promptContext: f.promptContext || "",
 									};
@@ -1552,7 +1988,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 						}
 
 						const currentBookmarksMeta =
-							(await getStorageItem("bm_metadata_bookmarks")) || {};
+							(await getStorageItem<Record<string, BookmarkMetaItem>>(
+								"bm_metadata_bookmarks",
+							)) || {};
 						for (const bm of bms) {
 							const parent = bm.folderId
 								? folderIdMap[bm.folderId]
@@ -1577,13 +2015,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 							};
 						}
 						await setStorageItem("bm_metadata_bookmarks", currentBookmarksMeta);
+						const loaded = await loadData();
+						pushHistory(
+							description,
+							prevBookmarks,
+							prevFolders,
+							loaded.bookmarks,
+							loaded.folders,
+						);
 					};
 
-					createFoldersMap();
+					createFoldersMap()
+						.catch((err) => {
+							console.error("Error injecting preset data:", err);
+						})
+						.finally(() => {
+							isReconcilingRef.current = false;
+						});
 				},
 			);
 		} else {
-			getStorageItem("bm_metadata_bookmarks").then((currentBookmarksMeta) => {
+			bookmarksRef.current = bms;
+			foldersRef.current = fols;
+			pushHistory(description, prevBookmarks, prevFolders, bms, fols);
+			setBookmarks(bms);
+			setFolders(fols);
+
+			getStorageItem<Record<string, BookmarkMetaItem>>(
+				"bm_metadata_bookmarks",
+			).then((currentBookmarksMeta) => {
 				const bookmarksMeta = currentBookmarksMeta || {};
 				bms.forEach((bm) => {
 					bookmarksMeta[bm.id] = {
@@ -1595,7 +2055,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 				setStorageItem("bm_metadata_bookmarks", bookmarksMeta);
 			});
 
-			getStorageItem("bm_metadata_folders").then((currentFoldersMeta) => {
+			getStorageItem<Record<string, FolderMetaItem>>(
+				"bm_metadata_folders",
+			).then((currentFoldersMeta) => {
 				const foldersMeta = currentFoldersMeta || {};
 				fols.forEach((f) => {
 					foldersMeta[f.id] = {
@@ -1604,17 +2066,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 				});
 				setStorageItem("bm_metadata_folders", foldersMeta);
 			});
-
-			setBookmarks(bms);
-			setFolders(fols);
 		}
 	};
 
 	const clearDatabase = () => {
-		pushHistory("Cleared bookmarks and folders database", bookmarks, folders);
+		const prevBookmarks = bookmarksRef.current;
+		const prevFolders = foldersRef.current;
+		const description = "Cleared bookmarks and folders database";
+
 		if (isExtension) {
+			isReconcilingRef.current = true;
 			chrome.bookmarks.getTree((tree) => {
 				const root = tree[0];
+				const removePromises: Promise<void>[] = [];
 				if (root.children) {
 					root.children.forEach((child) => {
 						// child is "1" (Bookmarks Bar), "2" (Other), "3" (Mobile) — safe as parent
@@ -1622,23 +2086,48 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 							child.children.forEach((subChild) => {
 								// Never removeTree on protected root nodes themselves
 								if (CHROME_ROOT_IDS.has(subChild.id)) return;
-								safeBmRemoveTree(subChild.id, () => {
-									if (chrome.runtime.lastError) {
-										console.warn(
-											"Skipped protected node:",
-											subChild.id,
-											chrome.runtime.lastError,
-										);
-									}
-								});
+								removePromises.push(
+									new Promise<void>((resolve) => {
+										safeBmRemoveTree(subChild.id, () => {
+											if (chrome.runtime.lastError) {
+												console.warn(
+													"Skipped protected node:",
+													subChild.id,
+													chrome.runtime.lastError,
+												);
+											}
+											resolve();
+										});
+									}),
+								);
 							});
 						}
 					});
 				}
-				setStorageItem("bm_metadata_bookmarks", {});
-				setStorageItem("bm_metadata_folders", {});
+				Promise.all(removePromises)
+					.then(async () => {
+						await setStorageItem("bm_metadata_bookmarks", {});
+						await setStorageItem("bm_metadata_folders", {});
+						const loaded = await loadData();
+						pushHistory(
+							description,
+							prevBookmarks,
+							prevFolders,
+							loaded.bookmarks,
+							loaded.folders,
+						);
+					})
+					.catch((err) => {
+						console.error("Error in clearDatabase:", err);
+					})
+					.finally(() => {
+						isReconcilingRef.current = false;
+					});
 			});
 		} else {
+			bookmarksRef.current = [];
+			foldersRef.current = [];
+			pushHistory(description, prevBookmarks, prevFolders, [], []);
 			setBookmarks([]);
 			setFolders([]);
 			setStorageItem("bm_metadata_bookmarks", {});
