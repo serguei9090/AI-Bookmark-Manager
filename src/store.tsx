@@ -119,6 +119,440 @@ const safeBmRemoveTree = (id: string, cb: () => void) => {
 	chrome.bookmarks.removeTree(id, () => cb());
 };
 
+/** Default concurrency cap for batched chrome.bookmarks IPC calls */
+export const CHROME_API_BATCH_SIZE = 25;
+
+/** Run async tasks in bounded Promise.all batches to avoid serial IPC stalls */
+export async function runInBatches<T, R>(
+	items: readonly T[],
+	worker: (item: T) => Promise<R>,
+	batchSize: number = CHROME_API_BATCH_SIZE,
+): Promise<R[]> {
+	const effectiveBatchSize = Math.max(1, Math.floor(batchSize));
+	const results: R[] = [];
+	for (let i = 0; i < items.length; i += effectiveBatchSize) {
+		const chunk = items.slice(i, i + effectiveBatchSize);
+		const batchResults = await Promise.all(chunk.map(worker));
+		results.push(...batchResults);
+	}
+	return results;
+}
+
+const createChromeBookmark = (
+	details: chrome.bookmarks.CreateDetails,
+): Promise<chrome.bookmarks.BookmarkTreeNode | undefined> =>
+	new Promise((resolve) => {
+		chrome.bookmarks.create(details, (created) => resolve(created));
+	});
+
+const safeBmUpdateAsync = (
+	id: string,
+	changes: { title?: string; url?: string },
+): Promise<void> =>
+	new Promise((resolve) => {
+		safeBmUpdate(id, changes, resolve);
+	});
+
+const safeBmMoveAsync = (
+	id: string,
+	dest: { parentId: string },
+): Promise<void> =>
+	new Promise((resolve) => {
+		safeBmMove(id, dest, resolve);
+	});
+
+const safeBmRemoveAsync = (id: string): Promise<void> =>
+	new Promise((resolve) => {
+		safeBmRemove(id, resolve);
+	});
+
+const safeBmRemoveTreeAsync = (id: string): Promise<void> =>
+	new Promise((resolve) => {
+		safeBmRemoveTree(id, resolve);
+	});
+
+const getFlatChromeTree = (): Promise<chrome.bookmarks.BookmarkTreeNode[]> =>
+	new Promise((resolve) => {
+		chrome.bookmarks.getTree((tree) => {
+			const list: chrome.bookmarks.BookmarkTreeNode[] = [];
+			const traverse = (node: chrome.bookmarks.BookmarkTreeNode) => {
+				list.push(node);
+				if (node.children) {
+					for (const child of node.children) {
+						traverse(child);
+					}
+				}
+			};
+			if (tree && tree.length > 0) {
+				traverse(tree[0]);
+			}
+			resolve(list);
+		});
+	});
+
+const folderLookupKey = (parentId: string, title: string): string =>
+	`${parentId}\0${title}`;
+
+const pushToQueueMap = <T,>(
+	map: Map<string, T[]>,
+	key: string,
+	value: T,
+): void => {
+	const existing = map.get(key);
+	if (existing) {
+		existing.push(value);
+	} else {
+		map.set(key, [value]);
+	}
+};
+
+const claimFromQueueMap = <T,>(
+	map: Map<string, T[]>,
+	key: string,
+): T | undefined => {
+	const queue = map.get(key);
+	if (!queue || queue.length === 0) {
+		return undefined;
+	}
+	return queue.shift();
+};
+
+const partitionReadyFolders = (
+	pending: readonly Folder[],
+	resolvedIds: Readonly<Record<string, string>>,
+	knownFolderIds: ReadonlyMap<string, Folder>,
+): { ready: Folder[]; nextPending: Folder[] } => {
+	const ready: Folder[] = [];
+	const nextPending: Folder[] = [];
+	for (const folder of pending) {
+		const hasResolvedParent =
+			!folder.parentId ||
+			Boolean(resolvedIds[folder.parentId]) ||
+			!knownFolderIds.has(folder.parentId);
+		if (hasResolvedParent) {
+			ready.push(folder);
+		} else {
+			nextPending.push(folder);
+		}
+	}
+	return { ready, nextPending };
+};
+
+type BookmarkReconcileTask =
+	| {
+			kind: "update_or_move";
+			bm: Bookmark;
+			existing: chrome.bookmarks.BookmarkTreeNode;
+			parentId: string;
+	  }
+	| {
+			kind: "create";
+			bm: Bookmark;
+			parentId: string;
+	  };
+
+/**
+ * Reconcile Chrome's bookmark tree to match a target snapshot using O(1) lookup
+ * maps and bounded parallel batches.
+ */
+export async function revertChromeBookmarksTree(
+	targetBookmarks: readonly Bookmark[],
+	targetFolders: readonly Folder[],
+	batchSize: number = CHROME_API_BATCH_SIZE,
+): Promise<void> {
+	const currentNodes = await getFlatChromeTree();
+	const currentFolders = currentNodes.filter((n) => !n.url && n.id !== "0");
+	const currentBookmarks = currentNodes.filter((n) => Boolean(n.url));
+
+	const targetFolderById = new Map<string, Folder>();
+	for (const folder of targetFolders) {
+		targetFolderById.set(folder.id, folder);
+	}
+
+	const currentFoldersByKey = new Map<
+		string,
+		chrome.bookmarks.BookmarkTreeNode[]
+	>();
+	for (const folder of currentFolders) {
+		if (folder.parentId) {
+			pushToQueueMap(
+				currentFoldersByKey,
+				folderLookupKey(folder.parentId, folder.title),
+				folder,
+			);
+		}
+	}
+
+	const currentBookmarksByUrl = new Map<
+		string,
+		chrome.bookmarks.BookmarkTreeNode[]
+	>();
+	for (const bookmark of currentBookmarks) {
+		if (bookmark.url) {
+			pushToQueueMap(currentBookmarksByUrl, bookmark.url, bookmark);
+		}
+	}
+
+	const oldIdToNewId: Record<string, string> = {
+		"1": "1", // Bookmarks Bar
+		"2": "2", // Other Bookmarks
+		"3": "3", // Mobile Bookmarks
+	};
+
+	// Phase 1: Create missing folders level-by-level in topological order
+	let pendingFolders = targetFolders.filter((f) => !oldIdToNewId[f.id]);
+	while (pendingFolders.length > 0) {
+		let { ready, nextPending } = partitionReadyFolders(
+			pendingFolders,
+			oldIdToNewId,
+			targetFolderById,
+		);
+
+		// Break cyclic parent references by falling back to Bookmarks Bar ("1")
+		if (ready.length === 0) {
+			ready = [pendingFolders[0]];
+			nextPending = pendingFolders.slice(1);
+		}
+
+		const foldersToCreate: Array<{ folder: Folder; parentId: string }> = [];
+		for (const folder of ready) {
+			const parentId =
+				folder.parentId && oldIdToNewId[folder.parentId]
+					? oldIdToNewId[folder.parentId]
+					: "1";
+			const existing = claimFromQueueMap(
+				currentFoldersByKey,
+				folderLookupKey(parentId, folder.name),
+			);
+			if (existing) {
+				oldIdToNewId[folder.id] = existing.id;
+			} else {
+				foldersToCreate.push({ folder, parentId });
+			}
+		}
+
+		await runInBatches(
+			foldersToCreate,
+			async ({ folder, parentId }) => {
+				const created = await createChromeBookmark({
+					parentId,
+					title: folder.name,
+				});
+				if (created) {
+					oldIdToNewId[folder.id] = created.id;
+				}
+			},
+			batchSize,
+		);
+
+		pendingFolders = nextPending;
+	}
+
+	// Phase 2: Pre-claim matching bookmarks by URL before launching parallel batches
+	const createdBookmarkIds = new Set<string>();
+	const bookmarkTasks: BookmarkReconcileTask[] = [];
+
+	for (const bm of targetBookmarks) {
+		const parentId =
+			bm.folderId && oldIdToNewId[bm.folderId]
+				? oldIdToNewId[bm.folderId]
+				: "1";
+		const existing = claimFromQueueMap(currentBookmarksByUrl, bm.url);
+
+		if (existing) {
+			oldIdToNewId[bm.id] = existing.id;
+			createdBookmarkIds.add(existing.id);
+
+			if (!CHROME_ROOT_IDS.has(existing.id)) {
+				const needsTitleUpdate = existing.title !== bm.title;
+				const needsMove = existing.parentId !== parentId;
+				if (needsTitleUpdate || needsMove) {
+					bookmarkTasks.push({
+						kind: "update_or_move",
+						bm,
+						existing,
+						parentId,
+					});
+				}
+			}
+		} else {
+			bookmarkTasks.push({ kind: "create", bm, parentId });
+		}
+	}
+
+	await runInBatches(
+		bookmarkTasks,
+		async (task) => {
+			if (task.kind === "update_or_move") {
+				if (task.existing.title !== task.bm.title) {
+					await safeBmUpdateAsync(task.existing.id, { title: task.bm.title });
+				}
+				if (task.existing.parentId !== task.parentId) {
+					await safeBmMoveAsync(task.existing.id, {
+						parentId: task.parentId,
+					});
+				}
+				return;
+			}
+
+			const created = await createChromeBookmark({
+				parentId: task.parentId,
+				title: task.bm.title,
+				url: task.bm.url,
+			});
+			if (created) {
+				oldIdToNewId[task.bm.id] = created.id;
+				createdBookmarkIds.add(created.id);
+			}
+		},
+		batchSize,
+	);
+
+	// Phase 3: Delete stale bookmarks in bounded batches
+	const staleBookmarks = currentBookmarks.filter(
+		(cb) => !createdBookmarkIds.has(cb.id) && !CHROME_ROOT_IDS.has(cb.id),
+	);
+	await runInBatches(
+		staleBookmarks,
+		(cb) => safeBmRemoveAsync(cb.id),
+		batchSize,
+	);
+
+	// Phase 4: Delete root-most stale folders in bounded batches (never touch roots)
+	const targetNewFolderIds = new Set(Object.values(oldIdToNewId));
+	const staleFolders = currentFolders.filter(
+		(cf) => !CHROME_ROOT_IDS.has(cf.id) && !targetNewFolderIds.has(cf.id),
+	);
+	const staleFolderIds = new Set(staleFolders.map((cf) => cf.id));
+	const rootMostStaleFolders = staleFolders.filter(
+		(cf) => !cf.parentId || !staleFolderIds.has(cf.parentId),
+	);
+	await runInBatches(
+		rootMostStaleFolders,
+		(cf) => safeBmRemoveTreeAsync(cf.id),
+		batchSize,
+	);
+
+	// Phase 5: Persist metadata with resolved IDs
+	const bmsMeta: Record<string, BookmarkMetaItem> = {};
+	for (const b of targetBookmarks) {
+		const newId = oldIdToNewId[b.id] || b.id;
+		bmsMeta[newId] = {
+			tags: b.tags,
+			summary: b.summary,
+			manuallyAssigned: b.manuallyAssigned || false,
+		};
+	}
+
+	const folsMeta: Record<string, FolderMetaItem> = {};
+	for (const f of targetFolders) {
+		const newId = oldIdToNewId[f.id] || f.id;
+		folsMeta[newId] = { promptContext: f.promptContext };
+	}
+
+	await setStorageItem("bm_metadata_bookmarks", bmsMeta);
+	await setStorageItem("bm_metadata_folders", folsMeta);
+}
+
+/**
+ * Inject a preset folder/bookmark hierarchy into Chrome using bounded parallel
+ * batches and a single metadata read/write per storage key.
+ */
+export async function injectPresetDataIntoChrome(
+	name: string,
+	bms: readonly Bookmark[],
+	fols: readonly Folder[],
+	batchSize: number = CHROME_API_BATCH_SIZE,
+): Promise<void> {
+	const presetRoot = await createChromeBookmark({
+		parentId: "1",
+		title: `Preset: ${name}`,
+	});
+	if (!presetRoot) {
+		throw new Error(`Failed to create preset root folder: ${name}`);
+	}
+
+	const folderIdMap: Record<string, string> = {};
+	const folderById = new Map<string, Folder>();
+	for (const folder of fols) {
+		folderById.set(folder.id, folder);
+	}
+
+	const currentFoldersMeta =
+		(await getStorageItem<Record<string, FolderMetaItem>>(
+			"bm_metadata_folders",
+		)) ?? {};
+
+	let pendingFolders = [...fols];
+	while (pendingFolders.length > 0) {
+		let { ready, nextPending } = partitionReadyFolders(
+			pendingFolders,
+			folderIdMap,
+			folderById,
+		);
+
+		if (ready.length === 0) {
+			ready = [pendingFolders[0]];
+			nextPending = pendingFolders.slice(1);
+		}
+
+		await runInBatches(
+			ready,
+			async (folder) => {
+				const parentId =
+					folder.parentId && folderIdMap[folder.parentId]
+						? folderIdMap[folder.parentId]
+						: presetRoot.id;
+				const createdFolder = await createChromeBookmark({
+					parentId,
+					title: folder.name,
+				});
+				if (createdFolder) {
+					folderIdMap[folder.id] = createdFolder.id;
+					currentFoldersMeta[createdFolder.id] = {
+						promptContext: folder.promptContext || "",
+					};
+				}
+			},
+			batchSize,
+		);
+
+		pendingFolders = nextPending;
+	}
+
+	await setStorageItem("bm_metadata_folders", currentFoldersMeta);
+
+	const currentBookmarksMeta =
+		(await getStorageItem<Record<string, BookmarkMetaItem>>(
+			"bm_metadata_bookmarks",
+		)) ?? {};
+
+	await runInBatches(
+		bms,
+		async (bm) => {
+			const parentId =
+				bm.folderId && folderIdMap[bm.folderId]
+					? folderIdMap[bm.folderId]
+					: presetRoot.id;
+			const createdBookmark = await createChromeBookmark({
+				parentId,
+				title: bm.title,
+				url: bm.url,
+			});
+			if (createdBookmark) {
+				currentBookmarksMeta[createdBookmark.id] = {
+					tags: bm.tags || [],
+					summary: bm.summary || "",
+					manuallyAssigned: bm.manuallyAssigned || false,
+				};
+			}
+		},
+		batchSize,
+	);
+
+	await setStorageItem("bm_metadata_bookmarks", currentBookmarksMeta);
+}
+
 /** Normalize a parentId: map null / "0" / undefined -> "1" (Bookmarks Bar) */
 const safeParentId = (id: string | null | undefined): string =>
 	!id || (CHROME_ROOT_IDS.has(id) && id !== "1" && id !== "2" && id !== "3")
@@ -126,7 +560,7 @@ const safeParentId = (id: string | null | undefined): string =>
 		: id;
 
 // Utility functions for storage persistence
-const getStorageItem = async <T = unknown>(key: string): Promise<T | null> => {
+async function getStorageItem<T = unknown>(key: string): Promise<T | null> {
 	if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local) {
 		return new Promise((resolve) => {
 			chrome.storage.local.get([key], (result) => {
@@ -136,7 +570,7 @@ const getStorageItem = async <T = unknown>(key: string): Promise<T | null> => {
 	}
 	const item = localStorage.getItem(key);
 	return item ? (JSON.parse(item) as T) : null;
-};
+}
 
 const setStorageItem = async (key: string, value: unknown): Promise<void> => {
 	if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local) {
@@ -1690,167 +2124,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 		targetFolders: Folder[],
 	) => {
 		if (!isExtension) return;
-
-		// 1. Get current flat list of Chrome bookmarks & folders
-		const getCurrentChromeTree = (): Promise<
-			chrome.bookmarks.BookmarkTreeNode[]
-		> => {
-			return new Promise((resolve) => {
-				chrome.bookmarks.getTree((tree) => {
-					const list: chrome.bookmarks.BookmarkTreeNode[] = [];
-					const traverse = (node: chrome.bookmarks.BookmarkTreeNode) => {
-						list.push(node);
-						if (node.children) {
-							for (const child of node.children) traverse(child);
-						}
-					};
-					if (tree && tree.length > 0) traverse(tree[0]);
-					resolve(list);
-				});
-			});
-		};
-
-		const currentNodes = await getCurrentChromeTree();
-		const currentFolders = currentNodes.filter((n) => !n.url && n.id !== "0");
-		const currentBookmarks = currentNodes.filter((n) => !!n.url);
-
-		const oldIdToNewId: Record<string, string> = {
-			"1": "1", // Bookmarks Bar
-			"2": "2", // Other Bookmarks
-			"3": "3", // Mobile Bookmarks
-		};
-
-		// Helper to create folders recursively
-		const ensureFolderInChrome = async (
-			oldFolderId: string,
-		): Promise<string> => {
-			if (oldIdToNewId[oldFolderId]) {
-				return oldIdToNewId[oldFolderId];
-			}
-
-			const targetFolder = targetFolders.find((f) => f.id === oldFolderId);
-			if (!targetFolder) {
-				return "1";
-			}
-
-			const parentId = targetFolder.parentId
-				? await ensureFolderInChrome(targetFolder.parentId)
-				: "1";
-
-			// Check if folder exists
-			const existing = currentFolders.find(
-				(f) => f.title === targetFolder.name && f.parentId === parentId,
-			);
-			if (existing) {
-				oldIdToNewId[oldFolderId] = existing.id;
-				return existing.id;
-			}
-
-			return new Promise<string>((resolve) => {
-				chrome.bookmarks.create(
-					{
-						parentId,
-						title: targetFolder.name,
-					},
-					(created) => {
-						oldIdToNewId[oldFolderId] = created.id;
-						resolve(created.id);
-					},
-				);
-			});
-		};
-
-		for (const f of targetFolders) {
-			await ensureFolderInChrome(f.id);
-		}
-
-		const createdBookmarkIds = new Set<string>();
-
-		for (const bm of targetBookmarks) {
-			const parentId = bm.folderId ? oldIdToNewId[bm.folderId] || "1" : "1";
-			const existing = currentBookmarks.find((b) => b.url === bm.url);
-
-			if (existing) {
-				// Skip updating/moving protected root nodes
-				if (CHROME_ROOT_IDS.has(existing.id)) {
-					oldIdToNewId[bm.id] = existing.id;
-					createdBookmarkIds.add(existing.id);
-				} else {
-					await new Promise<void>((resolve) => {
-						safeBmUpdate(existing.id, { title: bm.title }, () => {
-							if (existing.parentId !== parentId) {
-								safeBmMove(existing.id, { parentId }, () => {
-									oldIdToNewId[bm.id] = existing.id;
-									createdBookmarkIds.add(existing.id);
-									resolve();
-								});
-							} else {
-								oldIdToNewId[bm.id] = existing.id;
-								createdBookmarkIds.add(existing.id);
-								resolve();
-							}
-						});
-					});
-				}
-			} else {
-				await new Promise<void>((resolve) => {
-					chrome.bookmarks.create(
-						{
-							parentId,
-							title: bm.title,
-							url: bm.url,
-						},
-						(created) => {
-							oldIdToNewId[bm.id] = created.id;
-							createdBookmarkIds.add(created.id);
-							resolve();
-						},
-					);
-				});
-			}
-		}
-
-		// Delete bookmarks not in target
-		for (const cb of currentBookmarks) {
-			if (!createdBookmarkIds.has(cb.id) && !CHROME_ROOT_IDS.has(cb.id)) {
-				await new Promise<void>((resolve) => {
-					safeBmRemove(cb.id, resolve);
-				});
-			}
-		}
-
-		// Delete folders not in target (never touch root nodes)
-		const targetNewFolderIds = new Set(Object.values(oldIdToNewId));
-		for (const cf of currentFolders) {
-			if (!CHROME_ROOT_IDS.has(cf.id) && !targetNewFolderIds.has(cf.id)) {
-				await new Promise<void>((resolve) => {
-					safeBmRemoveTree(cf.id, resolve);
-				});
-			}
-		}
-
-		// Save metadata with new IDs
-		const bmsMeta: Record<
-			string,
-			{ tags?: string[]; summary?: string; manuallyAssigned?: boolean }
-		> = {};
-		targetBookmarks.forEach((b) => {
-			const newId = oldIdToNewId[b.id] || b.id;
-			bmsMeta[newId] = {
-				tags: b.tags,
-				summary: b.summary,
-				manuallyAssigned: b.manuallyAssigned || false,
-			};
-		});
-
-		const folsMeta: Record<string, { promptContext?: string }> = {};
-		targetFolders.forEach((f) => {
-			const newId = oldIdToNewId[f.id] || f.id;
-			folsMeta[newId] = { promptContext: f.promptContext };
-		});
-
-		await setStorageItem("bm_metadata_bookmarks", bmsMeta);
-		await setStorageItem("bm_metadata_folders", folsMeta);
+		await revertChromeBookmarksTree(targetBookmarks, targetFolders);
 	};
 
 	const revertToState = async (id: string) => {
@@ -1935,105 +2209,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 		const description = `Injected preset: ${name}`;
 		if (isExtension) {
 			isReconcilingRef.current = true;
-			chrome.bookmarks.create(
-				{
-					parentId: "1",
-					title: `Preset: ${name}`,
-				},
-				(presetRoot) => {
-					const folderIdMap: Record<string, string> = {};
-
-					const createFoldersMap = async () => {
-						const remainingFolders = [...fols];
-						for (
-							let loop = 0;
-							loop < 10 && remainingFolders.length > 0;
-							loop++
-						) {
-							for (let i = remainingFolders.length - 1; i >= 0; i--) {
-								const f = remainingFolders[i];
-								if (!f.parentId || folderIdMap[f.parentId]) {
-									const parent = f.parentId
-										? folderIdMap[f.parentId]
-										: presetRoot.id;
-									const createdFolder =
-										await new Promise<chrome.bookmarks.BookmarkTreeNode>(
-											(resolve) => {
-												chrome.bookmarks.create(
-													{
-														parentId: parent,
-														title: f.name,
-													},
-													resolve,
-												);
-											},
-										);
-									folderIdMap[f.id] = createdFolder.id;
-
-									const currentFoldersMeta =
-										(await getStorageItem<Record<string, FolderMetaItem>>(
-											"bm_metadata_folders",
-										)) || {};
-									currentFoldersMeta[createdFolder.id] = {
-										promptContext: f.promptContext || "",
-									};
-									await setStorageItem(
-										"bm_metadata_folders",
-										currentFoldersMeta,
-									);
-
-									remainingFolders.splice(i, 1);
-								}
-							}
-						}
-
-						const currentBookmarksMeta =
-							(await getStorageItem<Record<string, BookmarkMetaItem>>(
-								"bm_metadata_bookmarks",
-							)) || {};
-						for (const bm of bms) {
-							const parent = bm.folderId
-								? folderIdMap[bm.folderId]
-								: presetRoot.id;
-							const createdBookmark =
-								await new Promise<chrome.bookmarks.BookmarkTreeNode>(
-									(resolve) => {
-										chrome.bookmarks.create(
-											{
-												parentId: parent,
-												title: bm.title,
-												url: bm.url,
-											},
-											resolve,
-										);
-									},
-								);
-							currentBookmarksMeta[createdBookmark.id] = {
-								tags: bm.tags || [],
-								summary: bm.summary || "",
-								manuallyAssigned: bm.manuallyAssigned || false,
-							};
-						}
-						await setStorageItem("bm_metadata_bookmarks", currentBookmarksMeta);
-						const loaded = await loadData();
-						pushHistory(
-							description,
-							prevBookmarks,
-							prevFolders,
-							loaded.bookmarks,
-							loaded.folders,
-						);
-					};
-
-					createFoldersMap()
-						.catch((err) => {
-							console.error("Error injecting preset data:", err);
-						})
-						.finally(() => {
-							isReconcilingRef.current = false;
-						});
-				},
-			);
+			injectPresetDataIntoChrome(name, bms, fols)
+				.then(async () => {
+					const loaded = await loadData();
+					pushHistory(
+						description,
+						prevBookmarks,
+						prevFolders,
+						loaded.bookmarks,
+						loaded.folders,
+					);
+				})
+				.catch((err) => {
+					console.error("Error injecting preset data:", err);
+				})
+				.finally(() => {
+					isReconcilingRef.current = false;
+				});
 		} else {
 			bookmarksRef.current = bms;
 			foldersRef.current = fols;
