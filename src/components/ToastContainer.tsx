@@ -1,6 +1,15 @@
 import { AlertCircle, CheckCircle, Info, X } from "lucide-react";
 import { useAppContext } from "../store";
 
+const TOAST_VARIANT_CLASSES: Record<string, string> = {
+	success:
+		"bg-toast-success-bg/95 text-toast-success-fg border-toast-success-border",
+	error: "bg-toast-error-bg/95 text-toast-error-fg border-toast-error-border",
+	warning:
+		"bg-toast-warning-bg/95 text-toast-warning-fg border-toast-warning-border",
+	info: "bg-toast-info-bg/95 text-toast-info-fg border-toast-info-border",
+};
+
 export function ToastContainer() {
 	const { toasts, removeToast } = useAppContext();
 
@@ -12,30 +21,26 @@ export function ToastContainer() {
 				const isSuccess = toast.type === "success";
 				const isError = toast.type === "error";
 				const isWarning = toast.type === "warning";
+				const variantClass =
+					TOAST_VARIANT_CLASSES[toast.type] ?? TOAST_VARIANT_CLASSES.info;
 
 				return (
 					<div
 						key={toast.id}
-						className={`pointer-events-auto flex items-start gap-3 p-4 rounded-xl border shadow-lg backdrop-blur-md transition-all duration-300 animate-slide-in ${
-							isSuccess
-								? "bg-emerald-50/90 dark:bg-emerald-950/90 text-emerald-850 dark:text-emerald-305 border-emerald-200 dark:border-emerald-900/50"
-								: isError
-									? "bg-red-50/90 dark:bg-red-950/90 text-red-850 dark:text-red-305 border-red-200 dark:border-red-900/50"
-									: isWarning
-										? "bg-amber-50/90 dark:bg-amber-950/90 text-amber-850 dark:text-amber-305 border-amber-200 dark:border-amber-900/50"
-										: "bg-blue-50/90 dark:bg-blue-950/90 text-blue-850 dark:text-blue-305 border-blue-200 dark:border-blue-900/50"
-						}`}
+						className={`pointer-events-auto flex items-start gap-3 p-4 rounded-xl border shadow-lg backdrop-blur-md transition-all duration-300 animate-slide-in ${variantClass}`}
 					>
 						<span className="mt-0.5 shrink-0">
 							{isSuccess && (
-								<CheckCircle size={16} className="text-emerald-500" />
+								<CheckCircle size={16} className="text-toast-success-fg" />
 							)}
-							{isError && <AlertCircle size={16} className="text-red-500" />}
+							{isError && (
+								<AlertCircle size={16} className="text-toast-error-fg" />
+							)}
 							{isWarning && (
-								<AlertCircle size={16} className="text-amber-500" />
+								<AlertCircle size={16} className="text-toast-warning-fg" />
 							)}
 							{!isSuccess && !isError && !isWarning && (
-								<Info size={16} className="text-blue-500" />
+								<Info size={16} className="text-toast-info-fg" />
 							)}
 						</span>
 						<div className="flex-1 text-xs font-semibold leading-relaxed break-words">
@@ -44,7 +49,7 @@ export function ToastContainer() {
 						<button
 							type="button"
 							onClick={() => removeToast(toast.id)}
-							className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors cursor-pointer shrink-0 mt-0.5"
+							className="text-current opacity-80 hover:opacity-100 transition-opacity cursor-pointer shrink-0 mt-0.5"
 						>
 							<X size={14} />
 						</button>

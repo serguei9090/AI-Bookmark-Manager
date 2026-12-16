@@ -40,7 +40,7 @@ export function HistoryView() {
 						<h2 className="text-3xl font-bold tracking-tight">
 							Database Change Logs
 						</h2>
-						<p className="text-gray-500 text-sm mt-1">
+						<p className="text-text-muted text-sm mt-1">
 							Rollback and review the last 10 changes to your bookmark vault.
 						</p>
 					</div>
@@ -113,17 +113,17 @@ export function HistoryView() {
 												</span>
 											</div>
 
-											<div className="flex items-center gap-3 text-xs text-gray-500 dark:text-gray-400">
+											<div className="flex items-center gap-3 text-xs text-text-muted">
 												<span className="flex items-center gap-1">
 													<Clock size={12} />
 													{formatTime(entry.timestamp)}
 												</span>
 												<span>•</span>
-												<span className="font-mono text-[10px] bg-gray-50 dark:bg-gray-850 px-2 py-0.5 rounded border border-gray-100 dark:border-gray-800">
+												<span className="font-mono text-[10px] bg-badge-surface text-badge-fg px-2 py-0.5 rounded border border-badge-border">
 													{bookmarkCount} links
 												</span>
 												<span>•</span>
-												<span className="font-mono text-[10px] bg-gray-50 dark:bg-gray-850 px-2 py-0.5 rounded border border-gray-100 dark:border-gray-800">
+												<span className="font-mono text-[10px] bg-badge-surface text-badge-fg px-2 py-0.5 rounded border border-badge-border">
 													{folderCount} folders
 												</span>
 											</div>

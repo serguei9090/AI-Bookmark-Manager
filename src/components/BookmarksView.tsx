@@ -356,7 +356,7 @@ export function BookmarksView() {
 								<button
 									type="button"
 									onClick={() => setShowBulkConfirm({ mode: "all" })}
-									className="bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-850 dark:text-white text-xs font-semibold px-4 py-2 rounded-xl transition-all border border-gray-250 dark:border-gray-700 active:scale-95 flex items-center gap-1.5 cursor-pointer"
+									className="bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-800 dark:text-white text-xs font-semibold px-4 py-2 rounded-xl transition-all border border-border-subtle active:scale-95 flex items-center gap-1.5 cursor-pointer"
 								>
 									<Sparkles size={14} className="text-purple-500" />
 									Re-summarize All ({bookmarks.length})
@@ -409,7 +409,7 @@ export function BookmarksView() {
 							<AlertCircle className="text-amber-500" size={22} />
 							Confirm Bulk AI Summarize
 						</h3>
-						<p className="text-sm text-gray-600 dark:text-gray-350 leading-relaxed">
+						<p className="text-sm text-text-secondary leading-relaxed">
 							{showBulkConfirm.mode === "unsummarized" ? (
 								<>
 									You are about to summarize{" "}
@@ -601,7 +601,7 @@ export function BookmarksView() {
 						<h4 className="font-semibold text-gray-700 dark:text-gray-300 text-sm">
 							No bookmarks displayable
 						</h4>
-						<p className="text-xs text-gray-400 dark:text-gray-500 mt-1">
+						<p className="text-xs text-text-muted mt-1">
 							Try adjusting your search criteria or directory filter.
 						</p>
 					</div>
@@ -727,7 +727,7 @@ export function BookmarksView() {
 													<button
 														type="button"
 														onClick={() => setSearch(tag)}
-														className="cursor-pointer hover:underline bg-transparent border-0 p-0 text-inherit font-inherit text-[11px] font-semibold text-gray-650 dark:text-gray-300 inline"
+														className="cursor-pointer hover:underline bg-transparent border-0 p-0 text-inherit font-inherit text-[11px] font-semibold text-gray-700 dark:text-gray-300 inline"
 													>
 														#{tag}
 													</button>
@@ -833,7 +833,7 @@ export function BookmarksView() {
 											className={`p-1.5 rounded-xl transition-all border cursor-pointer ${
 												bm.manuallyAssigned
 													? "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-900/50 text-emerald-600 dark:text-emerald-400"
-													: "bg-gray-50 dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-400 hover:text-gray-650"
+													: "bg-gray-50 dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-text-muted hover:text-gray-700 dark:hover:text-gray-200"
 											}`}
 											title={
 												bm.manuallyAssigned
@@ -926,7 +926,7 @@ export function BookmarksView() {
 								)
 							}
 							disabled={safeCurrentPage === 1}
-							className="px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 disabled:opacity-40 hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-750 dark:text-gray-200 transition-colors font-medium cursor-pointer"
+							className="px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 disabled:opacity-40 hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 transition-colors font-medium cursor-pointer"
 						>
 							Previous
 						</button>
@@ -971,7 +971,7 @@ export function BookmarksView() {
 								)
 							}
 							disabled={safeCurrentPage === totalPages}
-							className="px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 disabled:opacity-40 hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-750 dark:text-gray-200 transition-colors font-medium cursor-pointer"
+							className="px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 disabled:opacity-40 hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 transition-colors font-medium cursor-pointer"
 						>
 							Next
 						</button>
@@ -985,7 +985,7 @@ export function BookmarksView() {
 								setItemsPerPage(Number(e.target.value));
 								setCurrentPage(1);
 							}}
-							className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-750 dark:text-white rounded-lg px-2.5 py-1.5 outline-none text-xs cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+							className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-white rounded-lg px-2.5 py-1.5 outline-none text-xs cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
 						>
 							<option value={25}>25 per page</option>
 							<option value={50}>50 per page</option>
