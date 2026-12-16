@@ -22,6 +22,30 @@ export const parseDomainName = (urlStr: string): string => {
 	}
 };
 
+export type UrlDisplayInfo = Readonly<{
+	faviconUrl: string;
+	domainName: string;
+}>;
+
+/** Parse a URL once to derive both its favicon URL and display domain label */
+export const parseUrlDisplayInfo = (urlStr: string): UrlDisplayInfo => {
+	try {
+		const url = new URL(urlStr);
+		if (
+			(url.protocol !== "http:" && url.protocol !== "https:") ||
+			!url.hostname
+		) {
+			return { faviconUrl: "", domainName: "Web Link" };
+		}
+		return {
+			faviconUrl: `https://www.google.com/s2/favicons?domain=${url.hostname}&sz=64`,
+			domainName: url.hostname.replace("www.", ""),
+		};
+	} catch {
+		return { faviconUrl: "", domainName: "Web Link" };
+	}
+};
+
 /** Check if a domain or its parent domain is present in the ignored domains list */
 export const isUrlIgnored = (url: string, ignoredSites: string[]): boolean => {
 	try {

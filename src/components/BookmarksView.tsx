@@ -18,7 +18,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { summarizeBookmark } from "../services/aiService";
 import { useAppContext } from "../store";
 import { AI_PROCESSING_STALE_MS, type Bookmark } from "../types";
-import { getFaviconUrl, parseDomainName } from "../utils/urlUtils";
+import { parseDomainName, parseUrlDisplayInfo } from "../utils/urlUtils";
 
 export function BookmarksView() {
 	const {
@@ -38,16 +38,30 @@ export function BookmarksView() {
 	const [selectedFolderFilter, setSelectedFolderFilter] =
 		useState<string>("all");
 	const [summarizingId, setSummarizingId] = useState<string | null>(null);
+	const [currentPage, setCurrentPage] = useState(1);
+	const [itemsPerPage, setItemsPerPage] = useState(50);
 
-	// Forces a re-render every few seconds so a bookmark stuck mid-"processing"
-	// (its background run died without ever clearing the marker) automatically
-	// flips over to a Retry state once AI_PROCESSING_STALE_MS elapses, even if
-	// no other bookmark event fires in the meantime.
-	const [, forceTick] = useState(0);
+	// Forces a re-render every few seconds only while at least one bookmark is
+	// actively processing so a stuck run automatically flips over to a Retry
+	// state once AI_PROCESSING_STALE_MS elapses, with zero ticks while idle.
+	const [tick, forceTick] = useState(0);
+	const hasActiveProcessing = useMemo(() => {
+		void tick;
+		const checkTime = Date.now();
+		return bookmarks.some(
+			(b) =>
+				!b.aiFailed &&
+				typeof b.aiProcessingStartedAt === "number" &&
+				checkTime - b.aiProcessingStartedAt < AI_PROCESSING_STALE_MS,
+		);
+	}, [bookmarks, tick]);
+	const renderNow = Date.now();
+
 	useEffect(() => {
-		const timer = setInterval(() => forceTick((t) => t + 1), 5000);
-		return () => clearInterval(timer);
-	}, []);
+		if (!hasActiveProcessing) return;
+		const timer = globalThis.setInterval(() => forceTick((t) => t + 1), 5000);
+		return () => globalThis.clearInterval(timer);
+	}, [hasActiveProcessing]);
 
 	// Scroll to top state & ref
 	const topRef = useRef<HTMLDivElement>(null);
@@ -87,20 +101,52 @@ export function BookmarksView() {
 	// Bookmark Metrics
 	const metrics = useMemo(() => {
 		const total = bookmarks.length;
-		const noFolder = bookmarks.filter((b) => {
-			const monitoredId = settings.monitoredFolderId || "";
-			return (
+		const monitoredId = settings.monitoredFolderId ?? "";
+		let noFolder = 0;
+		let locked = 0;
+		let summarized = 0;
+		let unsummarizedWebCount = 0;
+
+		for (const b of bookmarks) {
+			if (
 				b.folderId === null ||
 				b.folderId === "1" ||
 				b.folderId === "2" ||
 				b.folderId === "3" ||
 				b.folderId === monitoredId
-			);
-		}).length;
-		const locked = bookmarks.filter((b) => b.manuallyAssigned).length;
-		const summarized = bookmarks.filter((b) => b.summary !== "").length;
-		return { total, noFolder, locked, summarized };
-	}, [bookmarks, settings]);
+			) {
+				noFolder += 1;
+			}
+			if (b.manuallyAssigned) {
+				locked += 1;
+			}
+			if (b.summary !== "") {
+				summarized += 1;
+			} else {
+				const urlLower = b.url.toLowerCase();
+				if (urlLower.startsWith("http://") || urlLower.startsWith("https://")) {
+					unsummarizedWebCount += 1;
+				}
+			}
+		}
+
+		return { total, noFolder, locked, summarized, unsummarizedWebCount };
+	}, [bookmarks, settings.monitoredFolderId]);
+
+	const folderNameById = useMemo(() => {
+		const map = new Map<string, string>();
+		for (const folder of folders) {
+			map.set(folder.id, folder.name);
+		}
+		return map;
+	}, [folders]);
+
+	const effectiveFolderId = useMemo(() => {
+		if (settings.monitoredFolderId) {
+			return settings.monitoredFolderId;
+		}
+		return folders.find((f) => f.name.toLowerCase() === "tosort")?.id ?? "";
+	}, [settings.monitoredFolderId, folders]);
 
 	// Handle manual addition
 	const handleAddNew = (e: React.FormEvent) => {
@@ -203,6 +249,27 @@ export function BookmarksView() {
 		});
 	}, [bookmarks, search, selectedFolderFilter, settings]);
 
+	const totalItems = filteredBookmarks.length;
+	const totalPages = Math.ceil(totalItems / itemsPerPage);
+	const safeCurrentPage = Math.min(currentPage, Math.max(1, totalPages));
+
+	useEffect(() => {
+		void search;
+		void selectedFolderFilter;
+		void itemsPerPage;
+		setCurrentPage(1);
+	}, [search, selectedFolderFilter, itemsPerPage]);
+
+	useEffect(() => {
+		const maxPage = Math.max(1, totalPages);
+		setCurrentPage((prev) => (prev > maxPage ? maxPage : prev));
+	}, [totalPages]);
+
+	const paginatedBookmarks = useMemo(() => {
+		const startIndex = (safeCurrentPage - 1) * itemsPerPage;
+		return filteredBookmarks.slice(startIndex, startIndex + itemsPerPage);
+	}, [filteredBookmarks, safeCurrentPage, itemsPerPage]);
+
 	return (
 		<div ref={topRef} className="h-full flex flex-col space-y-6 relative">
 			{/* HEADER SUMMARY SECTION */}
@@ -277,17 +344,7 @@ export function BookmarksView() {
 									className="bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold px-4 py-2 rounded-xl transition-all shadow-sm active:scale-95 flex items-center gap-1.5 cursor-pointer"
 								>
 									<Sparkles size={14} />
-									Summarize Unsummarized (
-									{
-										bookmarks.filter((b) => {
-											const urlLower = b.url.toLowerCase();
-											const isWebUrl =
-												urlLower.startsWith("http://") ||
-												urlLower.startsWith("https://");
-											return isWebUrl && b.summary === "";
-										}).length
-									}
-									)
+									Summarize Unsummarized ({metrics.unsummarizedWebCount})
 								</button>
 								<button
 									type="button"
@@ -349,19 +406,9 @@ export function BookmarksView() {
 							{showBulkConfirm.mode === "unsummarized" ? (
 								<>
 									You are about to summarize{" "}
-									<strong>
-										{
-											bookmarks.filter((b) => {
-												const urlLower = b.url.toLowerCase();
-												const isWebUrl =
-													urlLower.startsWith("http://") ||
-													urlLower.startsWith("https://");
-												return isWebUrl && b.summary === "";
-											}).length
-										}
-									</strong>{" "}
-									bookmarks that do not have any summaries. Bookmarks with
-									existing summaries will be skipped.
+									<strong>{metrics.unsummarizedWebCount}</strong> bookmarks that
+									do not have any summaries. Bookmarks with existing summaries
+									will be skipped.
 								</>
 							) : (
 								<>
@@ -552,8 +599,12 @@ export function BookmarksView() {
 						</p>
 					</div>
 				) : (
-					filteredBookmarks.map((bm) => {
+					paginatedBookmarks.map((bm) => {
 						const hasSummary = bm.summary && bm.summary.trim().length > 0;
+						const { faviconUrl, domainName } = parseUrlDisplayInfo(bm.url);
+						const folderName =
+							(bm.folderId ? folderNameById.get(bm.folderId) : undefined) ??
+							"Root / Uncategorized";
 						return (
 							<div
 								key={bm.id}
@@ -562,9 +613,9 @@ export function BookmarksView() {
 								<div className="flex items-start gap-4">
 									{/* GOOGLE FAVICON API WITH FALLBACK */}
 									<div className="w-10 h-10 rounded-xl bg-gray-50 dark:bg-gray-800 p-2 border border-gray-200 dark:border-gray-800 flex items-center justify-center flex-shrink-0 shadow-sm">
-										{getFaviconUrl(bm.url) ? (
+										{faviconUrl ? (
 											<img
-												src={getFaviconUrl(bm.url)}
+												src={faviconUrl}
 												alt=""
 												onError={(e) => {
 													(e.target as HTMLImageElement).style.display = "none";
@@ -592,11 +643,6 @@ export function BookmarksView() {
 												/>
 											</a>
 											{(() => {
-												const effectiveFolderId =
-													settings.monitoredFolderId ||
-													folders.find((f) => f.name.toLowerCase() === "tosort")
-														?.id ||
-													"";
 												const isUnorganized =
 													settings.autoOrganizeEnabled &&
 													effectiveFolderId !== "" &&
@@ -606,8 +652,8 @@ export function BookmarksView() {
 
 												const isProcessing =
 													!bm.aiFailed &&
-													!!bm.aiProcessingStartedAt &&
-													Date.now() - bm.aiProcessingStartedAt <
+													typeof bm.aiProcessingStartedAt === "number" &&
+													renderNow - bm.aiProcessingStartedAt <
 														AI_PROCESSING_STALE_MS;
 
 												if (isProcessing) {
@@ -647,15 +693,14 @@ export function BookmarksView() {
 										</div>
 
 										<p className="text-xs text-gray-600 dark:text-gray-300 font-mono mt-1 break-all select-all flex items-center gap-1">
-											{parseDomainName(bm.url)}
+											{domainName}
 										</p>
 
 										{/* FOLDER AND TAG CHIPS */}
 										<div className="flex flex-wrap items-center gap-2 mt-3">
 											<span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300">
 												<FolderIcon size={11} />
-												{folders.find((f) => f.id === bm.folderId)?.name ||
-													"Root / Uncategorized"}
+												{folderName}
 											</span>
 											{bm.tags.map((tag) => (
 												<span
@@ -835,6 +880,104 @@ export function BookmarksView() {
 					})
 				)}
 			</div>
+
+			{/* PAGINATION FOOTER */}
+			{(totalPages > 1 || (totalItems > 0 && itemsPerPage !== 50)) && (
+				<div className="flex flex-col sm:flex-row items-center justify-between border-t border-gray-100 dark:border-gray-800 pt-4 pb-2 sm:pr-16 mt-4 shrink-0 text-xs text-gray-500 dark:text-gray-400 gap-4">
+					<div>
+						Showing{" "}
+						<span className="font-semibold text-gray-700 dark:text-gray-300">
+							{Math.min(totalItems, (safeCurrentPage - 1) * itemsPerPage + 1)}
+						</span>{" "}
+						to{" "}
+						<span className="font-semibold text-gray-700 dark:text-gray-300">
+							{Math.min(totalItems, safeCurrentPage * itemsPerPage)}
+						</span>{" "}
+						of{" "}
+						<span className="font-semibold text-gray-700 dark:text-gray-300">
+							{totalItems}
+						</span>{" "}
+						bookmarks
+					</div>
+
+					<div className="flex items-center gap-1">
+						<button
+							type="button"
+							onClick={() =>
+								setCurrentPage((prev) =>
+									Math.max(1, Math.min(prev, Math.max(1, totalPages)) - 1),
+								)
+							}
+							disabled={safeCurrentPage === 1}
+							className="px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 disabled:opacity-40 hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-750 dark:text-gray-200 transition-colors font-medium cursor-pointer"
+						>
+							Previous
+						</button>
+
+						{/* Render Page Numbers */}
+						{Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
+							let pageNum = safeCurrentPage;
+							if (totalPages <= 5 || safeCurrentPage <= 3) {
+								pageNum = i + 1;
+							} else if (safeCurrentPage >= totalPages - 2) {
+								pageNum = totalPages - 4 + i;
+							} else {
+								pageNum = safeCurrentPage - 2 + i;
+							}
+
+							if (pageNum < 1 || pageNum > totalPages) return null;
+
+							return (
+								<button
+									key={pageNum}
+									type="button"
+									onClick={() => setCurrentPage(pageNum)}
+									className={`w-8 h-8 rounded-lg border flex items-center justify-center font-medium transition-colors cursor-pointer ${
+										safeCurrentPage === pageNum
+											? "bg-blue-600 text-white border-blue-600 font-semibold"
+											: "border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300"
+									}`}
+								>
+									{pageNum}
+								</button>
+							);
+						})}
+
+						<button
+							type="button"
+							onClick={() =>
+								setCurrentPage((prev) =>
+									Math.min(
+										totalPages,
+										Math.min(prev, Math.max(1, totalPages)) + 1,
+									),
+								)
+							}
+							disabled={safeCurrentPage === totalPages}
+							className="px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 disabled:opacity-40 hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-750 dark:text-gray-200 transition-colors font-medium cursor-pointer"
+						>
+							Next
+						</button>
+					</div>
+
+					<div className="flex items-center gap-1.5">
+						<span>Show</span>
+						<select
+							value={itemsPerPage}
+							onChange={(e) => {
+								setItemsPerPage(Number(e.target.value));
+								setCurrentPage(1);
+							}}
+							className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-750 dark:text-white rounded-lg px-2.5 py-1.5 outline-none text-xs cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+						>
+							<option value={25}>25 per page</option>
+							<option value={50}>50 per page</option>
+							<option value={100}>100 per page</option>
+							<option value={200}>200 per page</option>
+						</select>
+					</div>
+				</div>
+			)}
 
 			{/* FLOATING SCROLL TO TOP BUTTON */}
 			{showScrollTop && (
