@@ -66,13 +66,47 @@ export type Proposal = {
 	promptContext: string;
 };
 
-export type HistoryEntry = {
+export type CollectionReverseDelta<T extends { id: string }> = {
+	/** IDs added by the mutation — removed when reverting. */
+	removedIds: string[];
+	/** Prior records for items that were deleted or modified — restored when reverting. */
+	restored: T[];
+};
+
+export type HistoryReverseDelta = {
+	bookmarks: CollectionReverseDelta<Bookmark>;
+	folders: CollectionReverseDelta<Folder>;
+};
+
+export type DeltaHistoryEntry = {
+	version: 2;
+	id: string;
+	timestamp: number;
+	description: string;
+	bookmarkCount: number;
+	folderCount: number;
+	delta: HistoryReverseDelta;
+	/** Lightweight fingerprint of the post-mutation state to detect external divergence. */
+	stateHash?: string;
+	/** Fallback full snapshot recorded only when live state diverges externally while offline. */
+	fallbackSnapshot?: {
+		bookmarks: Bookmark[];
+		folders: Folder[];
+	};
+};
+
+export type LegacyHistoryEntry = {
+	version?: 1;
 	id: string;
 	bookmarks: Bookmark[];
 	folders: Folder[];
 	timestamp: number;
 	description: string;
+	bookmarkCount?: number;
+	folderCount?: number;
 };
+
+export type HistoryEntry = DeltaHistoryEntry | LegacyHistoryEntry;
 
 export type HealthScanHistoryEntry = {
 	id: string;
