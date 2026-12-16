@@ -681,9 +681,12 @@ ${bookmarksData}
 		}
 	}
 	const parsed = cleanAndParseJson(responseText) as {
-		proposals?: Proposal[];
+		proposals?: Array<Omit<Proposal, "id">>;
 	};
-	return parsed.proposals ?? [];
+	return (parsed.proposals ?? []).map((proposal) => ({
+		...proposal,
+		id: crypto.randomUUID(),
+	}));
 }
 
 /** Unified connection tester to verify API endpoints with given settings */

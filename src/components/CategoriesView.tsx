@@ -170,7 +170,12 @@ export function CategoriesView() {
 			);
 			const proposed = await proposeCategories(webBookmarks, settings);
 			if (proposed && proposed.length > 0) {
-				setProposals(proposed);
+				setProposals(
+					proposed.map((proposal) => ({
+						...proposal,
+						id: proposal.id || crypto.randomUUID(),
+					})),
+				);
 			} else {
 				setProposals(getMockProposals());
 			}
@@ -182,19 +187,22 @@ export function CategoriesView() {
 		}
 	};
 
-	const getMockProposals = () => {
+	const getMockProposals = (): Proposal[] => {
 		return [
 			{
+				id: crypto.randomUUID(),
 				name: "Technology & Hardware",
 				promptContext:
 					"CPUs, cloud infrastructure, specifications, tech hardware sheets.",
 			},
 			{
+				id: crypto.randomUUID(),
 				name: "Learning & Tutorials",
 				promptContext:
 					"Online education resources, coding interactive playgrounds, MDN references.",
 			},
 			{
+				id: crypto.randomUUID(),
 				name: "Social & Communication",
 				promptContext:
 					"Discussion boards, forums, developer communities like StackOverflow.",
@@ -292,19 +300,21 @@ export function CategoriesView() {
 		return `${direct} Items`;
 	};
 
-	// Helper to edit proposal items
+	// Helper to edit proposal items immutably by stable ID
 	const handleEditProposalValue = (
-		index: number,
+		id: string,
 		field: "name" | "promptContext",
 		val: string,
 	) => {
-		const next = [...proposals];
-		next[index][field] = val;
-		setProposals(next);
+		setProposals((prev) =>
+			prev.map((proposal) =>
+				proposal.id === id ? { ...proposal, [field]: val } : proposal,
+			),
+		);
 	};
 
-	const handleRemoveProposalItem = (index: number) => {
-		setProposals((prev) => prev.filter((_, i) => i !== index));
+	const handleRemoveProposalItem = (id: string) => {
+		setProposals((prev) => prev.filter((proposal) => proposal.id !== id));
 	};
 
 	// Recursive category tree node renderer to support nested subfolders at any depth
@@ -592,16 +602,18 @@ export function CategoriesView() {
 						<button
 							type="button"
 							onClick={() => setProposals([])}
+							aria-label="Dismiss proposals"
+							title="Dismiss proposals"
 							className="text-gray-400 hover:text-gray-600"
 						>
-							<XCircle size={18} />
+							<XCircle size={18} aria-hidden="true" />
 						</button>
 					</div>
 
 					<div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-						{proposals.map((prop, idx) => (
+						{proposals.map((prop) => (
 							<div
-								key={prop.name}
+								key={prop.id}
 								className="bg-white dark:bg-gray-800 border border-purple-100 dark:border-purple-900/40 p-4 rounded-xl relative group shadow-sm flex flex-col justify-between"
 							>
 								<div>
@@ -611,26 +623,30 @@ export function CategoriesView() {
 										</span>
 										<button
 											type="button"
-											onClick={() => handleRemoveProposalItem(idx)}
-											className="text-gray-300 group-hover:text-red-500 hover:bg-gray-100 p-1 rounded-md transition-all"
+											onClick={() => handleRemoveProposalItem(prop.id)}
+											aria-label={`Remove proposal ${prop.name || "untitled"}`}
+											title="Remove proposal"
+											className="text-gray-300 group-hover:text-red-500 focus-visible:text-red-500 hover:bg-gray-100 p-1 rounded-md transition-all"
 										>
-											<Trash size={12} />
+											<Trash size={12} aria-hidden="true" />
 										</button>
 									</div>
 									<input
 										type="text"
+										aria-label="Suggested folder name"
 										value={prop.name}
 										onChange={(e) =>
-											handleEditProposalValue(idx, "name", e.target.value)
+											handleEditProposalValue(prop.id, "name", e.target.value)
 										}
 										className="font-bold text-gray-950 dark:text-white border-b border-gray-200 dark:border-gray-700 pb-1 mb-2 bg-transparent focus:border-purple-500 focus:outline-none w-full text-sm"
 									/>
 									<textarea
 										rows={2}
+										aria-label={`Prompt context for ${prop.name || "suggested folder"}`}
 										value={prop.promptContext}
 										onChange={(e) =>
 											handleEditProposalValue(
-												idx,
+												prop.id,
 												"promptContext",
 												e.target.value,
 											)

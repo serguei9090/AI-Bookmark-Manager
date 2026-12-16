@@ -21,7 +21,7 @@ import {
 	Unlock,
 	X,
 } from "lucide-react";
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { autoSortBookmarks, withRetry } from "../services/aiService";
 import { useAppContext } from "../store";
 import type { Folder as FolderType } from "../types";
@@ -83,6 +83,28 @@ const isFolderEligibleForEmptyPrune = (
 	return true;
 };
 
+const getFolderRowToneClass = (
+	isSelected: boolean,
+	isFolderEmpty: boolean,
+): string => {
+	if (isSelected) {
+		return "bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400 font-semibold";
+	}
+	if (isFolderEmpty) {
+		return "bg-amber-500/5 dark:bg-amber-500/5 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800";
+	}
+	return "hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-300";
+};
+
+const getFolderIconClass = (
+	isSelected: boolean,
+	isFolderEmpty: boolean,
+): string => {
+	if (isSelected) return "text-blue-500 shrink-0";
+	if (isFolderEmpty) return "text-amber-500/80 dark:text-amber-500/60 shrink-0";
+	return "text-gray-400 shrink-0";
+};
+
 export function OrganizeView() {
 	const {
 		bookmarks,
@@ -117,10 +139,28 @@ export function OrganizeView() {
 	// Folder CRUD states
 	const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null);
 	const [renamingName, setRenamingName] = useState("");
+	const renameInputRef = useRef<HTMLInputElement | null>(null);
+	const renameCancelledRef = useRef(false);
+	const renameRestoreFocusIdRef = useRef<string | null>(null);
+	const folderButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
 	const [addingChildToParentId, setAddingChildToParentId] = useState<
 		string | null
 	>(null);
 	const [newFolderName, setNewFolderName] = useState("");
+
+	useEffect(() => {
+		if (renamingFolderId) {
+			renameCancelledRef.current = false;
+			renameInputRef.current?.focus();
+			renameInputRef.current?.select();
+			return;
+		}
+		const restoreId = renameRestoreFocusIdRef.current;
+		if (restoreId) {
+			renameRestoreFocusIdRef.current = null;
+			folderButtonRefs.current.get(restoreId)?.focus();
+		}
+	}, [renamingFolderId]);
 
 	// Expanded state for folder tree nodes
 	const [expandedFolders, setExpandedFolders] = useState<
@@ -355,8 +395,10 @@ export function OrganizeView() {
 	};
 
 	const handleRenameFolder = (id: string) => {
-		if (!renamingName.trim()) return;
-		updateFolder(id, { name: renamingName.trim() });
+		const trimmed = renamingName.trim();
+		if (trimmed) {
+			updateFolder(id, { name: trimmed });
+		}
 		setRenamingFolderId(null);
 		setRenamingName("");
 	};
@@ -601,155 +643,170 @@ export function OrganizeView() {
 			isFolderEligibleForEmptyPrune(node, settings.monitoredFolderId) &&
 			nodeCounts.total === 0;
 
+		const rowToneClass = getFolderRowToneClass(isSelected, isFolderEmpty);
+		const folderIconClass = getFolderIconClass(isSelected, isFolderEmpty);
+
 		return (
 			<div key={node.id} className="select-none">
-				{/* biome-ignore lint/a11y/useSemanticElements: nesting buttons inside a button is invalid HTML */}
 				<div
 					style={{ paddingLeft: `${depth * 14}px` }}
-					className={`group flex items-center justify-between py-1.5 px-2 rounded-lg cursor-pointer transition-all ${
-						isSelected
-							? "bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400 font-semibold"
-							: isFolderEmpty
-								? "bg-amber-500/5 dark:bg-amber-500/5 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800"
-								: "hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-300"
-					}`}
-					onClick={() => setSelectedFolderFilter(node.id)}
-					onKeyDown={(e) => {
-						if (e.key === "Enter" || e.key === " ") {
-							e.preventDefault();
-							setSelectedFolderFilter(node.id);
-						}
-					}}
-					role="button"
-					tabIndex={0}
+					className={`group flex items-center justify-between py-1.5 px-2 rounded-lg transition-all ${rowToneClass}`}
 				>
-					<div className="flex items-center gap-1.5 min-w-0">
+					<div className="flex items-center gap-1.5 min-w-0 flex-1">
 						{/* Toggle Expand Arrow */}
-						<button
-							type="button"
-							onClick={(e) => {
-								e.stopPropagation();
-								toggleExpand(node.id);
-							}}
-							onKeyDown={(e) => {
-								if (e.key === "Enter" || e.key === " ") {
-									e.stopPropagation();
-									toggleExpand(node.id);
+						{hasChildren ? (
+							<button
+								type="button"
+								aria-expanded={isExpanded}
+								aria-label={
+									isExpanded ? `Collapse ${node.name}` : `Expand ${node.name}`
 								}
-							}}
-							className="p-0.5 rounded hover:bg-gray-200 dark:hover:bg-gray-700 text-text-muted hover:text-gray-700 dark:hover:text-gray-200 transition-colors border-0 bg-transparent cursor-pointer"
-						>
-							{hasChildren ? (
-								isExpanded ? (
-									<ChevronDown size={14} />
+								onClick={() => toggleExpand(node.id)}
+								className="p-0.5 rounded hover:bg-gray-200 dark:hover:bg-gray-700 text-text-muted hover:text-gray-700 dark:hover:text-gray-200 transition-colors border-0 bg-transparent cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+							>
+								{isExpanded ? (
+									<ChevronDown size={14} aria-hidden="true" />
 								) : (
-									<ChevronRight size={14} />
-								)
-							) : (
-								<span className="w-3.5 h-3.5 block" />
-							)}
-						</button>
-
-						{/* Folder Icon */}
-						<Folder
-							size={15}
-							className={
-								isSelected
-									? "text-blue-500 shrink-0"
-									: isFolderEmpty
-										? "text-amber-500/80 dark:text-amber-500/60 shrink-0"
-										: "text-gray-400 shrink-0"
-							}
-						/>
-
-						{/* Rename input / folder title */}
-						{renamingFolderId === node.id ? (
-							<input
-								type="text"
-								ref={(el) => el?.focus()}
-								value={renamingName}
-								onChange={(e) => setRenamingName(e.target.value)}
-								onBlur={() => handleRenameFolder(node.id)}
-								onKeyDown={(e) => {
-									if (e.key === "Enter") handleRenameFolder(node.id);
-									if (e.key === "Escape") setRenamingFolderId(null);
-								}}
-								onClick={(e) => e.stopPropagation()}
-								className="bg-white dark:bg-gray-800 border border-blue-500 rounded px-1.5 py-0.5 text-xs text-gray-900 dark:text-white font-normal"
-							/>
+									<ChevronRight size={14} aria-hidden="true" />
+								)}
+							</button>
 						) : (
-							<span className="truncate text-xs flex items-center gap-1">
-								<span className="truncate">{node.name}</span>
-								<span className="text-[10px] text-gray-400 dark:text-gray-500 font-normal shrink-0">
-									(
-									{nodeCounts.hasSubfolders &&
-									nodeCounts.total !== nodeCounts.direct
-										? `${nodeCounts.direct} / ${nodeCounts.total}`
-										: `${nodeCounts.direct}`}
-									)
+							<span
+								className="w-[18px] h-[18px] shrink-0 block"
+								aria-hidden="true"
+							/>
+						)}
+
+						{/* Rename input / folder selection button */}
+						{renamingFolderId === node.id ? (
+							<div className="flex items-center gap-1.5 min-w-0 flex-1">
+								<Folder
+									size={15}
+									className={folderIconClass}
+									aria-hidden="true"
+								/>
+								<input
+									type="text"
+									ref={renameInputRef}
+									aria-label={`Rename folder ${node.name}`}
+									value={renamingName}
+									onChange={(e) => setRenamingName(e.target.value)}
+									onBlur={() => {
+										if (renameCancelledRef.current) {
+											renameCancelledRef.current = false;
+											return;
+										}
+										if (renamingFolderId === node.id) {
+											handleRenameFolder(node.id);
+										}
+									}}
+									onKeyDown={(e) => {
+										if (e.key === "Enter") {
+											e.preventDefault();
+											renameRestoreFocusIdRef.current = node.id;
+											handleRenameFolder(node.id);
+										}
+										if (e.key === "Escape") {
+											e.preventDefault();
+											renameCancelledRef.current = true;
+											renameRestoreFocusIdRef.current = node.id;
+											setRenamingFolderId(null);
+											setRenamingName("");
+										}
+									}}
+									className="flex-1 min-w-0 bg-white dark:bg-gray-800 border border-blue-500 rounded px-1.5 py-0.5 text-xs text-gray-900 dark:text-white font-normal focus:outline-none focus:ring-2 focus:ring-blue-500"
+								/>
+							</div>
+						) : (
+							<button
+								type="button"
+								ref={(el) => {
+									if (el) {
+										folderButtonRefs.current.set(node.id, el);
+									} else {
+										folderButtonRefs.current.delete(node.id);
+									}
+								}}
+								aria-pressed={isSelected}
+								onClick={() => setSelectedFolderFilter(node.id)}
+								className="flex-1 min-w-0 flex items-center gap-1.5 text-left border-0 bg-transparent p-0 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+							>
+								<Folder
+									size={15}
+									className={folderIconClass}
+									aria-hidden="true"
+								/>
+								<span className="truncate text-xs flex items-center gap-1">
+									<span className="truncate">{node.name}</span>
+									<span className="text-[10px] text-gray-400 dark:text-gray-500 font-normal shrink-0">
+										(
+										{nodeCounts.hasSubfolders &&
+										nodeCounts.total !== nodeCounts.direct
+											? `${nodeCounts.direct} / ${nodeCounts.total}`
+											: `${nodeCounts.direct}`}
+										)
+									</span>
+									{isFolderEmpty && (
+										<span className="text-[9px] bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 px-1.5 py-0.2 rounded font-medium shrink-0 scale-90 origin-left border border-amber-200 dark:border-amber-900/30">
+											empty
+										</span>
+									)}
+									{isMonitored && (
+										<span className="text-[9px] bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 px-1.5 py-0.2 rounded font-medium shrink-0 scale-90 origin-left border border-blue-100 dark:border-blue-900/30">
+											auto-sort
+										</span>
+									)}
+									{isMetadata && (
+										<span className="text-[9px] bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-400 px-1.5 py-0.2 rounded font-medium shrink-0 scale-90 origin-left border border-purple-100 dark:border-purple-900/30">
+											sync
+										</span>
+									)}
 								</span>
-								{isFolderEmpty && (
-									<span className="text-[9px] bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 px-1.5 py-0.2 rounded font-medium shrink-0 scale-90 origin-left border border-amber-200 dark:border-amber-900/30">
-										empty
-									</span>
-								)}
-								{isMonitored && (
-									<span className="text-[9px] bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 px-1.5 py-0.2 rounded font-medium shrink-0 scale-90 origin-left border border-blue-100 dark:border-blue-900/30">
-										auto-sort
-									</span>
-								)}
-								{isMetadata && (
-									<span className="text-[9px] bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-400 px-1.5 py-0.2 rounded font-medium shrink-0 scale-90 origin-left border border-purple-100 dark:border-purple-900/30">
-										sync
-									</span>
-								)}
-							</span>
+							</button>
 						)}
 					</div>
 
-					{/* Action buttons on hover */}
+					{/* Action buttons on hover or keyboard focus */}
 					{renamingFolderId !== node.id && (
-						<div className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5 shrink-0 transition-opacity pl-2">
+						<div className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100 flex items-center gap-0.5 shrink-0 transition-opacity pl-2">
 							{/* Add child folder */}
 							<button
 								type="button"
-								onClick={(e) => {
-									e.stopPropagation();
+								onClick={() => {
 									setAddingChildToParentId(node.id);
 									setNewFolderName("");
 								}}
-								className="p-0.5 hover:text-blue-600 dark:hover:text-blue-400 rounded transition-colors"
+								className="p-0.5 hover:text-blue-600 dark:hover:text-blue-400 rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
 								title="Create subfolder"
+								aria-label={`Create subfolder in ${node.name}`}
 							>
-								<FolderPlus size={12} />
+								<FolderPlus size={12} aria-hidden="true" />
 							</button>
 							{/* Rename */}
 							{!isProtectedFolder(node) && (
 								<button
 									type="button"
-									onClick={(e) => {
-										e.stopPropagation();
+									onClick={() => {
 										setRenamingFolderId(node.id);
 										setRenamingName(node.name);
 									}}
-									className="p-0.5 hover:text-amber-600 dark:hover:text-amber-400 rounded transition-colors"
+									className="p-0.5 hover:text-amber-600 dark:hover:text-amber-400 rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
 									title="Rename folder"
+									aria-label={`Rename folder ${node.name}`}
 								>
-									<Edit3 size={12} />
+									<Edit3 size={12} aria-hidden="true" />
 								</button>
 							)}
 							{/* Delete */}
 							{!isProtectedFolder(node) && !isMonitored && (
 								<button
 									type="button"
-									onClick={(e) => {
-										e.stopPropagation();
-										handleDeleteFolderConfirm(node.id, node.name);
-									}}
-									className="p-0.5 hover:text-red-500 rounded transition-colors"
+									onClick={() => handleDeleteFolderConfirm(node.id, node.name)}
+									className="p-0.5 hover:text-red-500 rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
 									title="Delete folder"
+									aria-label={`Delete folder ${node.name}`}
 								>
-									<Trash2 size={12} />
+									<Trash2 size={12} aria-hidden="true" />
 								</button>
 							)}
 						</div>
@@ -766,6 +823,7 @@ export function OrganizeView() {
 							<input
 								type="text"
 								ref={(el) => el?.focus()}
+								aria-label={`New subfolder name inside ${node.name}`}
 								placeholder="New subfolder..."
 								value={newFolderName}
 								onChange={(e) => setNewFolderName(e.target.value)}
@@ -778,16 +836,20 @@ export function OrganizeView() {
 							<button
 								type="button"
 								onClick={() => handleCreateFolder(node.id)}
-								className="p-0.5 bg-blue-600 text-white rounded"
+								aria-label="Create subfolder"
+								title="Create subfolder"
+								className="p-0.5 bg-blue-600 text-white rounded cursor-pointer"
 							>
-								<Check size={11} />
+								<Check size={11} aria-hidden="true" />
 							</button>
 							<button
 								type="button"
 								onClick={() => setAddingChildToParentId(null)}
-								className="p-0.5 bg-gray-200 dark:bg-gray-700 text-gray-500 rounded"
+								aria-label="Cancel creating subfolder"
+								title="Cancel"
+								className="p-0.5 bg-gray-200 dark:bg-gray-700 text-gray-500 rounded cursor-pointer"
 							>
-								<X size={11} />
+								<X size={11} aria-hidden="true" />
 							</button>
 						</div>
 					</div>
