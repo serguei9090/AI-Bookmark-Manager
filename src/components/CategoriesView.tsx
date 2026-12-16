@@ -24,6 +24,8 @@ import {
 	EMPTY_FOLDER_COUNTS,
 	getRealFolderId as sharedGetRealFolderId,
 } from "../utils/folderUtils";
+import { FormField } from "./ui/FormField";
+import { IconButton } from "./ui/IconButton";
 
 export function CategoriesView() {
 	const {
@@ -328,33 +330,48 @@ export function CategoriesView() {
 				{/* CATEGORY CARD */}
 				{isEditing ? (
 					<div className="space-y-3 bg-gray-50 dark:bg-gray-900 p-3.5 rounded-xl border border-yellow-200 mt-1 shadow-sm">
-						<input
-							type="text"
-							value={editName}
-							onChange={(e) => setEditName(e.target.value)}
-							className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg px-2.5 py-1.5 dark:text-white font-bold text-xs"
-						/>
-						<select
-							value={editParentId}
-							onChange={(e) => setEditParentId(e.target.value)}
-							className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg px-2.5 py-1.5 dark:text-white text-xs"
-						>
-							<option value="root">📁 Root Level</option>
-							{aiFolders
-								.filter((f) => f.id !== node.id)
-								.map((f) => (
-									<option key={f.id} value={f.id}>
-										{f.name}
-									</option>
-								))}
-						</select>
-						<textarea
-							rows={2}
-							value={editPromptContext}
-							onChange={(e) => setEditPromptContext(e.target.value)}
-							placeholder="AI prompt context keywords (optional)..."
-							className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg px-2.5 py-1.5 text-xs dark:text-white outline-none focus:ring-1 focus:ring-blue-500 resize-none font-sans"
-						/>
+						<FormField label={`Category name for ${node.name}`} srOnly>
+							{(editNameId) => (
+								<input
+									id={editNameId}
+									type="text"
+									value={editName}
+									onChange={(e) => setEditName(e.target.value)}
+									className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg px-2.5 py-1.5 dark:text-white font-bold text-xs"
+								/>
+							)}
+						</FormField>
+						<FormField label={`Parent category for ${node.name}`} srOnly>
+							{(editParentSelectId) => (
+								<select
+									id={editParentSelectId}
+									value={editParentId}
+									onChange={(e) => setEditParentId(e.target.value)}
+									className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg px-2.5 py-1.5 dark:text-white text-xs"
+								>
+									<option value="root">📁 Root Level</option>
+									{aiFolders
+										.filter((f) => f.id !== node.id)
+										.map((f) => (
+											<option key={f.id} value={f.id}>
+												{f.name}
+											</option>
+										))}
+								</select>
+							)}
+						</FormField>
+						<FormField label={`AI prompt context for ${node.name}`} srOnly>
+							{(editContextId) => (
+								<textarea
+									id={editContextId}
+									rows={2}
+									value={editPromptContext}
+									onChange={(e) => setEditPromptContext(e.target.value)}
+									placeholder="AI prompt context keywords (optional)..."
+									className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg px-2.5 py-1.5 text-xs dark:text-white outline-none focus:ring-1 focus:ring-blue-500 resize-none font-sans"
+								/>
+							)}
+						</FormField>
 						<div className="flex justify-end gap-2">
 							<button
 								type="button"
@@ -417,8 +434,8 @@ export function CategoriesView() {
 						</div>
 
 						<div className="flex gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity pl-2 shrink-0">
-							<button
-								type="button"
+							<IconButton
+								ariaLabel={`Add subcategory under ${node.name}`}
 								onClick={() => {
 									setAddingUnderFolderId(node.id);
 									setInlineFolderName("");
@@ -428,21 +445,21 @@ export function CategoriesView() {
 								title="Add subcategory"
 							>
 								<Plus size={13} />
-							</button>
-							<button
-								type="button"
+							</IconButton>
+							<IconButton
+								ariaLabel={`Edit category ${node.name}`}
 								onClick={() => startEdit(node)}
 								className="p-1 hover:bg-gray-100 dark:hover:bg-gray-700 rounded text-text-muted hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer"
 							>
 								<Edit2 size={13} />
-							</button>
-							<button
-								type="button"
+							</IconButton>
+							<IconButton
+								ariaLabel={`Delete category ${node.name}`}
 								onClick={() => handleDeleteFolder(node.id, node.name)}
 								className="p-1 hover:bg-gray-100 dark:hover:bg-gray-700 rounded text-text-muted hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
 							>
 								<Trash size={13} />
-							</button>
+							</IconButton>
 						</div>
 					</div>
 				)}
@@ -461,28 +478,41 @@ export function CategoriesView() {
 							<span className="text-[10px] font-bold uppercase tracking-wider text-text-muted block">
 								New Subcategory under {node.name}
 							</span>
-							<input
-								type="text"
-								placeholder="Category name..."
-								value={inlineFolderName}
-								onChange={(e) => setInlineFolderName(e.target.value)}
-								className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded px-2.5 py-1.5 text-xs dark:text-white outline-none focus:ring-1 focus:ring-blue-500"
-								onKeyDown={(e) => {
-									if (e.key === "Enter") handleInlineCreateFolder(node.id);
-									if (e.key === "Escape") setAddingUnderFolderId(null);
-								}}
-							/>
-							<input
-								type="text"
-								placeholder="AI Context prompt keywords (optional)..."
-								value={inlinePromptContext}
-								onChange={(e) => setInlinePromptContext(e.target.value)}
-								className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded px-2.5 py-1.5 text-[10px] dark:text-white outline-none focus:ring-1 focus:ring-blue-500"
-								onKeyDown={(e) => {
-									if (e.key === "Enter") handleInlineCreateFolder(node.id);
-									if (e.key === "Escape") setAddingUnderFolderId(null);
-								}}
-							/>
+							<FormField label={`Subcategory name under ${node.name}`} srOnly>
+								{(subNameId) => (
+									<input
+										id={subNameId}
+										type="text"
+										placeholder="Category name..."
+										value={inlineFolderName}
+										onChange={(e) => setInlineFolderName(e.target.value)}
+										className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded px-2.5 py-1.5 text-xs dark:text-white outline-none focus:ring-1 focus:ring-blue-500"
+										onKeyDown={(e) => {
+											if (e.key === "Enter") handleInlineCreateFolder(node.id);
+											if (e.key === "Escape") setAddingUnderFolderId(null);
+										}}
+									/>
+								)}
+							</FormField>
+							<FormField
+								label={`AI context keywords for subcategory under ${node.name}`}
+								srOnly
+							>
+								{(subContextId) => (
+									<input
+										id={subContextId}
+										type="text"
+										placeholder="AI Context prompt keywords (optional)..."
+										value={inlinePromptContext}
+										onChange={(e) => setInlinePromptContext(e.target.value)}
+										className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded px-2.5 py-1.5 text-[10px] dark:text-white outline-none focus:ring-1 focus:ring-blue-500"
+										onKeyDown={(e) => {
+											if (e.key === "Enter") handleInlineCreateFolder(node.id);
+											if (e.key === "Escape") setAddingUnderFolderId(null);
+										}}
+									/>
+								)}
+							</FormField>
 							<div className="flex justify-end gap-1.5 mt-1">
 								<button
 									type="button"
@@ -599,15 +629,14 @@ export function CategoriesView() {
 								before applying.
 							</p>
 						</div>
-						<button
-							type="button"
+						<IconButton
+							ariaLabel="Close AI folder proposals"
 							onClick={() => setProposals([])}
-							aria-label="Dismiss proposals"
 							title="Dismiss proposals"
-							className="text-gray-400 hover:text-gray-600"
+							className="text-gray-400 hover:text-gray-600 cursor-pointer"
 						>
-							<XCircle size={18} aria-hidden="true" />
-						</button>
+							<XCircle size={18} />
+						</IconButton>
 					</div>
 
 					<div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -621,38 +650,55 @@ export function CategoriesView() {
 										<span className="text-xs font-bold text-purple-600 dark:text-purple-400 uppercase tracking-wider">
 											Suggested Folder
 										</span>
-										<button
-											type="button"
+										<IconButton
+											ariaLabel={`Remove proposal ${prop.name || "untitled"}`}
 											onClick={() => handleRemoveProposalItem(prop.id)}
-											aria-label={`Remove proposal ${prop.name || "untitled"}`}
 											title="Remove proposal"
-											className="text-gray-300 group-hover:text-red-500 focus-visible:text-red-500 hover:bg-gray-100 p-1 rounded-md transition-all"
+											className="text-gray-300 group-hover:text-red-500 focus-visible:text-red-500 hover:bg-gray-100 p-1 rounded-md transition-all cursor-pointer"
 										>
-											<Trash size={12} aria-hidden="true" />
-										</button>
+											<Trash size={12} />
+										</IconButton>
 									</div>
-									<input
-										type="text"
-										aria-label="Suggested folder name"
-										value={prop.name}
-										onChange={(e) =>
-											handleEditProposalValue(prop.id, "name", e.target.value)
-										}
-										className="font-bold text-gray-950 dark:text-white border-b border-gray-200 dark:border-gray-700 pb-1 mb-2 bg-transparent focus:border-purple-500 focus:outline-none w-full text-sm"
-									/>
-									<textarea
-										rows={2}
-										aria-label={`Prompt context for ${prop.name || "suggested folder"}`}
-										value={prop.promptContext}
-										onChange={(e) =>
-											handleEditProposalValue(
-												prop.id,
-												"promptContext",
-												e.target.value,
-											)
-										}
-										className="text-xs text-gray-500 dark:text-gray-400 font-sans leading-relaxed bg-transparent focus:outline-none focus:border-purple-400 w-full resize-none mt-1 border border-transparent rounded-md p-1 hover:border-gray-100 focus:bg-gray-50 dark:focus:bg-gray-900"
-									/>
+									<FormField
+										label={`Suggested folder name for ${prop.name || "untitled"}`}
+										srOnly
+									>
+										{(propNameId) => (
+											<input
+												id={propNameId}
+												type="text"
+												value={prop.name}
+												onChange={(e) =>
+													handleEditProposalValue(
+														prop.id,
+														"name",
+														e.target.value,
+													)
+												}
+												className="font-bold text-gray-950 dark:text-white border-b border-gray-200 dark:border-gray-700 pb-1 mb-2 bg-transparent focus:border-purple-500 focus:outline-none w-full text-sm"
+											/>
+										)}
+									</FormField>
+									<FormField
+										label={`AI prompt context for ${prop.name || "suggested folder"}`}
+										srOnly
+									>
+										{(propContextId) => (
+											<textarea
+												id={propContextId}
+												rows={2}
+												value={prop.promptContext}
+												onChange={(e) =>
+													handleEditProposalValue(
+														prop.id,
+														"promptContext",
+														e.target.value,
+													)
+												}
+												className="text-xs text-gray-500 dark:text-gray-400 font-sans leading-relaxed bg-transparent focus:outline-none focus:border-purple-400 w-full resize-none mt-1 border border-transparent rounded-md p-1 hover:border-gray-100 focus:bg-gray-50 dark:focus:bg-gray-900"
+											/>
+										)}
+									</FormField>
 								</div>
 							</div>
 						))}
@@ -710,28 +756,41 @@ export function CategoriesView() {
 							<span className="text-[10px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-400 block">
 								Create New Root Category
 							</span>
-							<input
-								type="text"
-								placeholder="Category name (e.g. Design Inspiration)..."
-								value={inlineFolderName}
-								onChange={(e) => setInlineFolderName(e.target.value)}
-								className="w-full bg-white dark:bg-gray-900 border border-gray-300 dark:border-gray-700 rounded-xl px-3 py-2 text-xs dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
-								onKeyDown={(e) => {
-									if (e.key === "Enter") handleInlineCreateFolder(null);
-									if (e.key === "Escape") setAddingUnderFolderId(null);
-								}}
-							/>
-							<input
-								type="text"
-								placeholder="AI Context prompt keywords (optional)..."
-								value={inlinePromptContext}
-								onChange={(e) => setInlinePromptContext(e.target.value)}
-								className="w-full bg-white dark:bg-gray-900 border border-gray-300 dark:border-gray-700 rounded-xl px-3 py-2 text-[11px] dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
-								onKeyDown={(e) => {
-									if (e.key === "Enter") handleInlineCreateFolder(null);
-									if (e.key === "Escape") setAddingUnderFolderId(null);
-								}}
-							/>
+							<FormField label="New root category name" srOnly>
+								{(rootNameId) => (
+									<input
+										id={rootNameId}
+										type="text"
+										placeholder="Category name (e.g. Design Inspiration)..."
+										value={inlineFolderName}
+										onChange={(e) => setInlineFolderName(e.target.value)}
+										className="w-full bg-white dark:bg-gray-900 border border-gray-300 dark:border-gray-700 rounded-xl px-3 py-2 text-xs dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+										onKeyDown={(e) => {
+											if (e.key === "Enter") handleInlineCreateFolder(null);
+											if (e.key === "Escape") setAddingUnderFolderId(null);
+										}}
+									/>
+								)}
+							</FormField>
+							<FormField
+								label="AI context keywords for new root category"
+								srOnly
+							>
+								{(rootContextId) => (
+									<input
+										id={rootContextId}
+										type="text"
+										placeholder="AI Context prompt keywords (optional)..."
+										value={inlinePromptContext}
+										onChange={(e) => setInlinePromptContext(e.target.value)}
+										className="w-full bg-white dark:bg-gray-900 border border-gray-300 dark:border-gray-700 rounded-xl px-3 py-2 text-[11px] dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+										onKeyDown={(e) => {
+											if (e.key === "Enter") handleInlineCreateFolder(null);
+											if (e.key === "Escape") setAddingUnderFolderId(null);
+										}}
+									/>
+								)}
+							</FormField>
 							<div className="flex justify-end gap-2 pt-1">
 								<button
 									type="button"

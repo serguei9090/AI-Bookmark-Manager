@@ -1,5 +1,6 @@
 import { AlertCircle, CheckCircle, Info, X } from "lucide-react";
 import { useAppContext } from "../store";
+import { IconButton } from "./ui/IconButton";
 
 const TOAST_VARIANT_CLASSES: Record<string, string> = {
 	success:
@@ -46,13 +47,13 @@ export function ToastContainer() {
 						<div className="flex-1 text-xs font-semibold leading-relaxed break-words">
 							{toast.message}
 						</div>
-						<button
-							type="button"
+						<IconButton
+							ariaLabel="Dismiss notification"
 							onClick={() => removeToast(toast.id)}
 							className="text-current opacity-80 hover:opacity-100 transition-opacity cursor-pointer shrink-0 mt-0.5"
 						>
 							<X size={14} />
-						</button>
+						</IconButton>
 					</div>
 				);
 			})}

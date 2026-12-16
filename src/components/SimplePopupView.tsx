@@ -30,6 +30,9 @@ import {
 	parseDomainName,
 } from "../utils/urlUtils";
 import { ActionMenu, type ActionMenuPosition } from "./ui/ActionMenu";
+import { FormField } from "./ui/FormField";
+import { IconButton } from "./ui/IconButton";
+import { ToggleSwitch } from "./ui/ToggleSwitch";
 
 const isBookmarkProcessing = (b: Bookmark) =>
 	!b.aiFailed &&
@@ -336,8 +339,13 @@ export function SimplePopupView() {
 
 				<div className="flex items-center gap-1.5">
 					{/* Dark Mode Toggle */}
-					<button
-						type="button"
+					<IconButton
+						ariaLabel={
+							settings.darkMode
+								? "Switch to light theme"
+								: "Switch to dark theme"
+						}
+						ariaPressed={settings.darkMode}
 						onClick={() =>
 							setSettings((prev) => ({ ...prev, darkMode: !prev.darkMode }))
 						}
@@ -345,11 +353,12 @@ export function SimplePopupView() {
 						title="Toggle theme"
 					>
 						{settings.darkMode ? <Sun size={15} /> : <Moon size={15} />}
-					</button>
+					</IconButton>
 
 					{/* Settings gear */}
-					<button
-						type="button"
+					<IconButton
+						ariaLabel="Popup parameters"
+						ariaExpanded={showSettings}
 						onClick={() => setShowSettings(!showSettings)}
 						className={`p-1.5 rounded-lg transition-all cursor-pointer ${
 							showSettings
@@ -362,7 +371,7 @@ export function SimplePopupView() {
 							size={15}
 							className={showSettings ? "animate-spin-hover" : ""}
 						/>
-					</button>
+					</IconButton>
 				</div>
 			</div>
 
@@ -618,25 +627,19 @@ export function SimplePopupView() {
 							<div className="pt-2.5 border-t border-gray-200 dark:border-gray-800 space-y-2.5">
 								<div className="flex items-center justify-between">
 									<label
+										id="popup-auto-organize-label"
 										htmlFor="popup-auto-organize-toggle"
 										className="block text-[10px] font-bold text-text-muted uppercase tracking-wider"
 									>
 										AI Auto-Organize
 									</label>
-									<button
-										type="button"
+									<ToggleSwitch
 										id="popup-auto-organize-toggle"
-										onClick={() => setLocalAutoOrganize(!localAutoOrganize)}
-										className={`w-10 h-5 rounded-full transition-colors flex items-center ${
-											localAutoOrganize ? "bg-blue-600" : "bg-gray-300"
-										} px-0.5`}
-									>
-										<div
-											className={`w-4 h-4 rounded-full bg-white transition-transform ${
-												localAutoOrganize ? "translate-x-5" : "translate-x-0"
-											}`}
-										/>
-									</button>
+										size="sm"
+										checked={localAutoOrganize}
+										onChange={setLocalAutoOrganize}
+										ariaLabelledBy="popup-auto-organize-label"
+									/>
 								</div>
 								<p className="text-[9px] text-text-muted leading-normal">
 									Automatically summarize, tag, and sort new bookmarks.
@@ -801,19 +804,29 @@ export function SimplePopupView() {
 						)}
 
 						{/* SEARCH INPUT */}
-						<div className="relative mb-3.5">
-							<Search
-								className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400"
-								size={14}
-							/>
-							<input
-								type="text"
-								placeholder="Search bookmarks by title, URL or tag..."
-								value={searchQuery}
-								onChange={(e) => setSearchQuery(e.target.value)}
-								className="w-full pl-9 pr-4 py-2 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl text-xs focus:ring-2 focus:ring-blue-500 focus:bg-white dark:focus:bg-gray-800 outline-none text-gray-900 dark:text-white transition-all"
-							/>
-						</div>
+						<FormField
+							label="Search bookmarks"
+							srOnly
+							className="relative mb-3.5"
+						>
+							{(popupSearchId) => (
+								<>
+									<Search
+										aria-hidden="true"
+										className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400"
+										size={14}
+									/>
+									<input
+										id={popupSearchId}
+										type="text"
+										placeholder="Search bookmarks by title, URL or tag..."
+										value={searchQuery}
+										onChange={(e) => setSearchQuery(e.target.value)}
+										className="w-full pl-9 pr-4 py-2 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl text-xs focus:ring-2 focus:ring-blue-500 focus:bg-white dark:focus:bg-gray-800 outline-none text-gray-900 dark:text-white transition-all"
+									/>
+								</>
+							)}
+						</FormField>
 
 						{/* LIST */}
 						<ul className="space-y-1.5 list-none m-0 p-0">

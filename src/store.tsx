@@ -711,6 +711,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 	const settingsLoadedRef = React.useRef(false);
 	/** Guards history persistence until stored history has been loaded. */
 	const historyLoadedRef = React.useRef(false);
+	/** Guards last scan results persistence until stored scan results have been loaded. */
+	const lastScanLoadedRef = React.useRef(false);
+	/** Tracks the initially hydrated lastScanResults reference to skip redundant write-back. */
+	const hydratedLastScanRef = React.useRef<LastScanResultsState | null>(null);
 	/** Tracks whether live bookmark/folder state has completed its initial load. */
 	const hasLoadedLiveStateRef = React.useRef(false);
 
@@ -1172,13 +1176,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 				}
 			},
 		);
-		getStorageItem<LastScanResultsState>("bm_last_scan_results").then(
-			(saved) => {
+		getStorageItem<LastScanResultsState>("bm_last_scan_results")
+			.then((saved) => {
 				if (saved) {
+					hydratedLastScanRef.current = saved;
 					setLastScanResults(saved);
 				}
-			},
-		);
+				lastScanLoadedRef.current = true;
+			})
+			.catch((err) => {
+				console.error("[Store] Failed to load bm_last_scan_results:", err);
+				lastScanLoadedRef.current = true;
+			});
 	}, [initializeHistoryIfEmpty, reconcileHistoryWithLoadedState]);
 
 	useEffect(() => {
@@ -1231,6 +1240,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 	}, [healthScanHistory]);
 
 	useEffect(() => {
+		if (!lastScanLoadedRef.current) {
+			return;
+		}
+		if (
+			hydratedLastScanRef.current !== null &&
+			lastScanResults === hydratedLastScanRef.current
+		) {
+			hydratedLastScanRef.current = null;
+			return;
+		}
 		setStorageItem("bm_last_scan_results", lastScanResults);
 	}, [lastScanResults]);
 

@@ -21,7 +21,11 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAppContext } from "../store";
-import type { Bookmark, HealthScanHistoryEntry } from "../types";
+import type {
+	Bookmark,
+	HealthScanHistoryEntry,
+	LastScanResultsState,
+} from "../types";
 import {
 	buildFolderBookmarkCounts,
 	buildFolderChildrenMap,
@@ -29,11 +33,21 @@ import {
 } from "../utils/folderUtils";
 import { type LinkCheckResult, probeLink } from "../utils/linkProbe";
 import {
+	createScanSnapshot,
+	createUiProgressFlusher,
+	LINK_SCAN_CONCURRENCY,
+	runLinkScanWorkers,
+	SCAN_UI_FLUSH_INTERVAL_MS,
+	type UiProgressFlusher,
+} from "../utils/linkScanBatcher";
+import {
 	getSafeHttpUrl,
 	getUrlDomain,
 	isExtension,
 	isUrlIgnored,
 } from "../utils/urlUtils";
+import { FormField } from "./ui/FormField";
+import { IconButton } from "./ui/IconButton";
 
 type ScanResult = LinkCheckResult;
 
@@ -278,52 +292,87 @@ export function ToolsView() {
 	);
 
 	const abortControllerRef = useRef<AbortController | null>(null);
+	const uiFlusherRef = useRef<UiProgressFlusher | null>(null);
+	const isScanningRef = useRef(false);
+	const localResultsRef = useRef<Record<string, ScanResult>>({});
+	const scannedCountRef = useRef(0);
+	const totalToScanRef = useRef(0);
+	const selectedFolderIdRef = useRef<string>("all");
+	const scanStateRef = useRef<"idle" | "scanning" | "complete">("idle");
 
-	// Clean up abort controller on unmount
-	useEffect(() => {
-		return () => {
-			if (abortControllerRef.current) {
-				abortControllerRef.current.abort();
-			}
-		};
+	const persistScanSnapshot = useCallback(
+		(snapshot: LastScanResultsState) => {
+			setLastScanResults(
+				createScanSnapshot(
+					snapshot.results,
+					snapshot.scopeFolderId,
+					snapshot.scanState,
+					snapshot.scannedCount,
+					snapshot.totalToScan,
+				),
+			);
+		},
+		[setLastScanResults],
+	);
+
+	const persistScanSnapshotRef = useRef(persistScanSnapshot);
+	persistScanSnapshotRef.current = persistScanSnapshot;
+
+	const stopUiFlusher = useCallback(() => {
+		if (uiFlusherRef.current) {
+			uiFlusherRef.current.stop();
+			uiFlusherRef.current = null;
+		}
 	}, []);
 
-	// Sync local scanner state with persistent AppContext state
+	// Clean up timer, abort active workers, and flush partial snapshot on unmount
+	useEffect(() => {
+		return () => {
+			stopUiFlusher();
+			if (abortControllerRef.current) {
+				const wasScanning = isScanningRef.current;
+				isScanningRef.current = false;
+				abortControllerRef.current.abort();
+				abortControllerRef.current = null;
+				if (wasScanning) {
+					persistScanSnapshotRef.current(
+						createScanSnapshot(
+							localResultsRef.current,
+							selectedFolderIdRef.current,
+							"idle",
+							scannedCountRef.current,
+							totalToScanRef.current,
+						),
+					);
+				}
+			}
+		};
+	}, [stopUiFlusher]);
+
+	// Hydrate local scanner state once from persistent AppContext state
 	const isLoadedRef = useRef(false);
 	useEffect(() => {
 		if (!isLoadedRef.current && lastScanResults) {
 			isLoadedRef.current = true;
-			setScanResults(lastScanResults.results);
-			setSelectedFolderId(lastScanResults.scopeFolderId);
-			setScanState(
+			const restoredResults = { ...lastScanResults.results };
+			const restoredScanState =
 				lastScanResults.scanState === "scanning"
 					? "idle"
-					: lastScanResults.scanState,
-			);
+					: lastScanResults.scanState;
+
+			localResultsRef.current = restoredResults;
+			selectedFolderIdRef.current = lastScanResults.scopeFolderId;
+			scanStateRef.current = restoredScanState;
+			scannedCountRef.current = lastScanResults.scannedCount;
+			totalToScanRef.current = lastScanResults.totalToScan;
+
+			setScanResults(restoredResults);
+			setSelectedFolderId(lastScanResults.scopeFolderId);
+			setScanState(restoredScanState);
 			setScannedCount(lastScanResults.scannedCount);
 			setTotalToScan(lastScanResults.totalToScan);
 		}
 	}, [lastScanResults]);
-
-	useEffect(() => {
-		if (!isLoadedRef.current && lastScanResults !== null) return;
-		isLoadedRef.current = true;
-		setLastScanResults({
-			results: scanResults,
-			scopeFolderId: selectedFolderId,
-			scanState,
-			scannedCount,
-			totalToScan,
-		});
-	}, [
-		scanResults,
-		selectedFolderId,
-		scanState,
-		scannedCount,
-		totalToScan,
-		setLastScanResults,
-		lastScanResults,
-	]);
 
 	const { folderChildrenMap, folderCountsMap } = useMemo(() => {
 		const childrenMap = buildFolderChildrenMap(folders);
@@ -356,15 +405,31 @@ export function ToolsView() {
 	}, []);
 
 	const handleRecheckLink = async (bm: Bookmark) => {
+		isLoadedRef.current = true;
 		setRecheckingIds((prev) => ({ ...prev, [bm.id]: true }));
 		try {
-			const res = await checkUrl(bm.url, new AbortController().signal);
-			setScanResults((prev) => ({ ...prev, [bm.id]: res }));
-		} catch (_err) {
-			setScanResults((prev) => ({
-				...prev,
-				[bm.id]: { alive: false, status: 0, message: "Failed Check" },
-			}));
+			let res: ScanResult;
+			try {
+				res = await checkUrl(bm.url, new AbortController().signal);
+			} catch (err) {
+				console.warn(
+					`[ToolsView] Single-link recheck failed for ${bm.id}:`,
+					err,
+				);
+				res = { alive: false, status: 0, message: "Failed Check" };
+			}
+			const nextResults = { ...localResultsRef.current, [bm.id]: res };
+			localResultsRef.current = nextResults;
+			setScanResults(nextResults);
+			persistScanSnapshot(
+				createScanSnapshot(
+					nextResults,
+					selectedFolderIdRef.current,
+					scanStateRef.current,
+					scannedCountRef.current,
+					totalToScanRef.current,
+				),
+			);
 		} finally {
 			setRecheckingIds((prev) => ({ ...prev, [bm.id]: false }));
 		}
@@ -377,61 +442,78 @@ export function ToolsView() {
 			return;
 		}
 
+		isLoadedRef.current = true;
+		isScanningRef.current = true;
+		localResultsRef.current = {};
+		scannedCountRef.current = 0;
+		totalToScanRef.current = targets.length;
+		selectedFolderIdRef.current = selectedFolderId;
+		scanStateRef.current = "scanning";
+
 		setScanState("scanning");
 		setScannedCount(0);
 		setTotalToScan(targets.length);
-
-		const localResults: Record<string, ScanResult> = {};
 		setScanResults({});
 
 		const controller = new AbortController();
 		abortControllerRef.current = controller;
 
-		let index = 0;
-		const concurrencyLimit = 5;
+		const flusher = createUiProgressFlusher(() => {
+			setScanResults({ ...localResultsRef.current });
+			setScannedCount(scannedCountRef.current);
+		}, SCAN_UI_FLUSH_INTERVAL_MS);
+		uiFlusherRef.current = flusher;
+		flusher.start();
 
-		const worker = async () => {
-			while (index < targets.length && !controller.signal.aborted) {
-				const currentIndex = index++;
-				if (currentIndex >= targets.length) break;
-
-				const bm = targets[currentIndex];
-
-				if (isUrlIgnored(bm.url, ignoredSites)) {
-					const res = { alive: true, status: 200, message: "Ignored (Domain)" };
-					localResults[bm.id] = res;
-					setScanResults((prev) => ({ ...prev, [bm.id]: res }));
-					setScannedCount((prev) => prev + 1);
-					continue;
-				}
-
-				try {
-					const result = await checkUrl(bm.url, controller.signal);
-					if (controller.signal.aborted) break;
-
-					localResults[bm.id] = result;
-					setScanResults((prev) => ({ ...prev, [bm.id]: result }));
-					setScannedCount((prev) => prev + 1);
-				} catch (_err) {
-					if (controller.signal.aborted) break;
-					const result = { alive: false, status: 0, message: "Failed Check" };
-					localResults[bm.id] = result;
-					setScanResults((prev) => ({ ...prev, [bm.id]: result }));
-					setScannedCount((prev) => prev + 1);
-				}
+		try {
+			await runLinkScanWorkers({
+				targets,
+				signal: controller.signal,
+				resultsTarget: localResultsRef.current,
+				concurrencyLimit: LINK_SCAN_CONCURRENCY,
+				checkBookmark: async (bm, signal) => {
+					if (isUrlIgnored(bm.url, ignoredSites)) {
+						return { alive: true, status: 200, message: "Ignored (Domain)" };
+					}
+					return checkUrl(bm.url, signal);
+				},
+				onItemProcessed: () => {
+					scannedCountRef.current += 1;
+					flusher.markDirty();
+				},
+			});
+		} finally {
+			flusher.stop();
+			if (uiFlusherRef.current === flusher) {
+				uiFlusherRef.current = null;
 			}
-		};
-
-		const workers = Array.from(
-			{ length: Math.min(concurrencyLimit, targets.length) },
-			worker,
-		);
-		await Promise.all(workers);
+		}
 
 		if (!controller.signal.aborted) {
+			isScanningRef.current = false;
+			if (abortControllerRef.current === controller) {
+				abortControllerRef.current = null;
+			}
+
+			const finalResults = { ...localResultsRef.current };
+			const finalScannedCount = scannedCountRef.current;
+			scanStateRef.current = "complete";
+
+			setScanResults(finalResults);
+			setScannedCount(finalScannedCount);
 			setScanState("complete");
 
-			// Save to history using localResults
+			persistScanSnapshot(
+				createScanSnapshot(
+					finalResults,
+					selectedFolderId,
+					"complete",
+					finalScannedCount,
+					targets.length,
+				),
+			);
+
+			// Save to history using finalResults
 			let alive = 0;
 			let dead = 0;
 			let unhealthy = 0;
@@ -443,7 +525,7 @@ export function ToolsView() {
 					ignored++;
 					continue;
 				}
-				const res = localResults[bm.id];
+				const res = finalResults[bm.id];
 				if (res) {
 					if (res.alive) {
 						alive++;
@@ -469,7 +551,7 @@ export function ToolsView() {
 				folderId: selectedFolderId,
 				folderName,
 				summary: { alive, dead, unhealthy, ignored },
-				results: localResults,
+				results: finalResults,
 			};
 
 			setHealthScanHistory((prev) => [newEntry, ...prev].slice(0, 50));
@@ -491,51 +573,72 @@ export function ToolsView() {
 			return;
 		}
 
+		isLoadedRef.current = true;
+		isScanningRef.current = true;
+		localResultsRef.current = { ...scanResults };
+		scannedCountRef.current = 0;
+		totalToScanRef.current = failedTargets.length;
+		selectedFolderIdRef.current = selectedFolderId;
+		scanStateRef.current = "scanning";
+
 		setScanState("scanning");
 		setScannedCount(0);
 		setTotalToScan(failedTargets.length);
 
-		const localResults = { ...scanResults };
-
 		const controller = new AbortController();
 		abortControllerRef.current = controller;
 
-		let index = 0;
-		const concurrencyLimit = 5;
+		const flusher = createUiProgressFlusher(() => {
+			setScanResults({ ...localResultsRef.current });
+			setScannedCount(scannedCountRef.current);
+		}, SCAN_UI_FLUSH_INTERVAL_MS);
+		uiFlusherRef.current = flusher;
+		flusher.start();
 
-		const worker = async () => {
-			while (index < failedTargets.length && !controller.signal.aborted) {
-				const currentIndex = index++;
-				if (currentIndex >= failedTargets.length) break;
-
-				const bm = failedTargets[currentIndex];
-				try {
-					const result = await checkUrl(bm.url, controller.signal);
-					if (controller.signal.aborted) break;
-
-					localResults[bm.id] = result;
-					setScanResults((prev) => ({ ...prev, [bm.id]: result }));
-					setScannedCount((prev) => prev + 1);
-				} catch (_err) {
-					if (controller.signal.aborted) break;
-					const result = { alive: false, status: 0, message: "Failed Check" };
-					localResults[bm.id] = result;
-					setScanResults((prev) => ({ ...prev, [bm.id]: result }));
-					setScannedCount((prev) => prev + 1);
-				}
+		try {
+			await runLinkScanWorkers({
+				targets: failedTargets,
+				signal: controller.signal,
+				resultsTarget: localResultsRef.current,
+				concurrencyLimit: LINK_SCAN_CONCURRENCY,
+				checkBookmark: (bm, signal) => checkUrl(bm.url, signal),
+				onItemProcessed: () => {
+					scannedCountRef.current += 1;
+					flusher.markDirty();
+				},
+			});
+		} finally {
+			flusher.stop();
+			if (uiFlusherRef.current === flusher) {
+				uiFlusherRef.current = null;
 			}
-		};
-
-		const workers = Array.from(
-			{ length: Math.min(concurrencyLimit, failedTargets.length) },
-			worker,
-		);
-		await Promise.all(workers);
+		}
 
 		if (!controller.signal.aborted) {
+			isScanningRef.current = false;
+			if (abortControllerRef.current === controller) {
+				abortControllerRef.current = null;
+			}
+
+			const finalResults = { ...localResultsRef.current };
+			const finalScannedCount = scannedCountRef.current;
+			scanStateRef.current = "complete";
+
+			setScanResults(finalResults);
+			setScannedCount(finalScannedCount);
 			setScanState("complete");
 
-			// Save to history using localResults
+			persistScanSnapshot(
+				createScanSnapshot(
+					finalResults,
+					selectedFolderId,
+					"complete",
+					finalScannedCount,
+					failedTargets.length,
+				),
+			);
+
+			// Save to history using finalResults
 			let alive = 0;
 			let dead = 0;
 			let unhealthy = 0;
@@ -547,7 +650,7 @@ export function ToolsView() {
 					ignored++;
 					continue;
 				}
-				const res = localResults[bm.id];
+				const res = finalResults[bm.id];
 				if (res) {
 					if (res.alive) {
 						alive++;
@@ -573,7 +676,7 @@ export function ToolsView() {
 				folderId: selectedFolderId,
 				folderName: `${folderName} (Failed Only)`,
 				summary: { alive, dead, unhealthy, ignored },
-				results: localResults,
+				results: finalResults,
 			};
 
 			setHealthScanHistory((prev) => [newEntry, ...prev].slice(0, 50));
@@ -581,18 +684,76 @@ export function ToolsView() {
 	};
 
 	const handleLoadHistoryScan = (entry: HealthScanHistoryEntry) => {
-		setScanResults(entry.results);
+		isLoadedRef.current = true;
+		const loadedResults = { ...entry.results };
+		const count = Object.keys(loadedResults).length;
+
+		localResultsRef.current = loadedResults;
+		selectedFolderIdRef.current = entry.folderId;
+		scanStateRef.current = "complete";
+		scannedCountRef.current = count;
+		totalToScanRef.current = count;
+
+		setScanResults(loadedResults);
 		setSelectedFolderId(entry.folderId);
 		setScanState("complete");
-		setScannedCount(Object.keys(entry.results).length);
-		setTotalToScan(Object.keys(entry.results).length);
+		setScannedCount(count);
+		setTotalToScan(count);
 		setHealthSubView("dashboard");
+
+		persistScanSnapshot(
+			createScanSnapshot(
+				loadedResults,
+				entry.folderId,
+				"complete",
+				count,
+				count,
+			),
+		);
+	};
+
+	const handleFolderScopeChange = (nextFolderId: string) => {
+		isLoadedRef.current = true;
+		selectedFolderIdRef.current = nextFolderId;
+		setSelectedFolderId(nextFolderId);
+		if (scanStateRef.current !== "scanning") {
+			persistScanSnapshot(
+				createScanSnapshot(
+					localResultsRef.current,
+					nextFolderId,
+					scanStateRef.current,
+					scannedCountRef.current,
+					totalToScanRef.current,
+				),
+			);
+		}
 	};
 
 	const cancelLinkScan = () => {
+		stopUiFlusher();
 		if (abortControllerRef.current) {
+			isScanningRef.current = false;
 			abortControllerRef.current.abort();
+			abortControllerRef.current = null;
+
+			const partialResults = { ...localResultsRef.current };
+			const partialScannedCount = scannedCountRef.current;
+			const currentTotal = totalToScanRef.current;
+			scanStateRef.current = "idle";
+
+			setScanResults(partialResults);
+			setScannedCount(partialScannedCount);
 			setScanState("idle");
+
+			persistScanSnapshot(
+				createScanSnapshot(
+					partialResults,
+					selectedFolderIdRef.current,
+					"idle",
+					partialScannedCount,
+					currentTotal,
+				),
+			);
 		}
 	};
 
@@ -990,7 +1151,9 @@ export function ToolsView() {
 											<select
 												id="folder-scope"
 												value={selectedFolderId}
-												onChange={(e) => setSelectedFolderId(e.target.value)}
+												onChange={(e) =>
+													handleFolderScopeChange(e.target.value)
+												}
 												disabled={scanState === "scanning"}
 												className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-2 dark:text-white text-xs outline-none focus:ring-1 focus:ring-blue-500"
 											>
@@ -1182,19 +1345,31 @@ export function ToolsView() {
 
 											{/* SEARCH & BULK ACTIONS FOR SCAN */}
 											<div className="flex flex-col sm:flex-row gap-3 items-center justify-between shrink-0">
-												<div className="relative flex-1 w-full">
-													<Search
-														className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
-														size={14}
-													/>
-													<input
-														type="text"
-														placeholder="Search scan findings..."
-														value={healthSearch}
-														onChange={(e) => setHealthSearch(e.target.value)}
-														className="w-full pl-8 pr-3 py-1.5 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl dark:text-white text-xs outline-none focus:ring-1 focus:ring-blue-500"
-													/>
-												</div>
+												<FormField
+													label="Search scan findings"
+													srOnly
+													className="relative flex-1 w-full"
+												>
+													{(healthSearchId) => (
+														<>
+															<Search
+																aria-hidden="true"
+																className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
+																size={14}
+															/>
+															<input
+																id={healthSearchId}
+																type="text"
+																placeholder="Search scan findings..."
+																value={healthSearch}
+																onChange={(e) =>
+																	setHealthSearch(e.target.value)
+																}
+																className="w-full pl-8 pr-3 py-1.5 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl dark:text-white text-xs outline-none focus:ring-1 focus:ring-blue-500"
+															/>
+														</>
+													)}
+												</FormField>
 
 												<div className="flex items-center gap-2 shrink-0">
 													{healthFilterTab !== "ignored" &&
@@ -1275,25 +1450,42 @@ export function ToolsView() {
 															>
 																{isEditing ? (
 																	<div className="flex-1 space-y-2.5">
-																		<input
-																			type="text"
-																			value={editTitle}
-																			onChange={(e) =>
-																				setEditTitle(e.target.value)
-																			}
-																			placeholder="Bookmark title..."
-																			className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded px-2.5 py-1.5 text-xs dark:text-white"
-																		/>
-																		<input
-																			type="text"
-																			value={editUrl}
-																			onChange={(e) => {
-																				setEditUrl(e.target.value);
-																				if (editUrlError) setEditUrlError(null);
-																			}}
-																			placeholder="Bookmark URL..."
-																			className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded px-2.5 py-1.5 text-xs dark:text-white font-mono"
-																		/>
+																		<FormField
+																			label={`Edit title for ${bm.title}`}
+																			srOnly
+																		>
+																			{(editTitleId) => (
+																				<input
+																					id={editTitleId}
+																					type="text"
+																					value={editTitle}
+																					onChange={(e) =>
+																						setEditTitle(e.target.value)
+																					}
+																					placeholder="Bookmark title..."
+																					className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded px-2.5 py-1.5 text-xs dark:text-white"
+																				/>
+																			)}
+																		</FormField>
+																		<FormField
+																			label={`Edit URL for ${bm.title}`}
+																			srOnly
+																		>
+																			{(editUrlId) => (
+																				<input
+																					id={editUrlId}
+																					type="text"
+																					value={editUrl}
+																					onChange={(e) => {
+																						setEditUrl(e.target.value);
+																						if (editUrlError)
+																							setEditUrlError(null);
+																					}}
+																					placeholder="Bookmark URL..."
+																					className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded px-2.5 py-1.5 text-xs dark:text-white font-mono"
+																				/>
+																			)}
+																		</FormField>
 																		{editUrlError && (
 																			<p
 																				role="alert"
@@ -1362,25 +1554,29 @@ export function ToolsView() {
 																				href={safeUrl}
 																				target="_blank"
 																				rel="noopener noreferrer"
+																				aria-label={`Open ${bm.title} in new tab`}
 																				className="p-1.8 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg hover:bg-gray-50 hover:text-blue-500 text-gray-500 dark:text-gray-400 cursor-pointer flex items-center justify-center"
 																				title="Open Link Manually"
 																			>
-																				<ExternalLink size={12} />
+																				<ExternalLink
+																					size={12}
+																					aria-hidden="true"
+																				/>
 																			</a>
 																		) : (
-																			<button
-																				type="button"
+																			<IconButton
+																				ariaLabel={`Cannot open unsupported link for ${bm.title}`}
 																				disabled
 																				className="p-1.8 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-gray-400 dark:text-gray-600 opacity-50 cursor-not-allowed flex items-center justify-center"
 																				title="Only http:// and https:// links can be opened"
 																			>
 																				<ExternalLink size={12} />
-																			</button>
+																			</IconButton>
 																		)}
 
 																		{/* Recheck link manually */}
-																		<button
-																			type="button"
+																		<IconButton
+																			ariaLabel={`Recheck link status for ${bm.title}`}
 																			onClick={() => handleRecheckLink(bm)}
 																			disabled={isRechecking}
 																			className="p-1.8 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg hover:bg-gray-50 hover:text-blue-500 text-gray-500 dark:text-gray-400 cursor-pointer flex items-center justify-center disabled:opacity-50"
@@ -1394,7 +1590,7 @@ export function ToolsView() {
 																						: ""
 																				}
 																			/>
-																		</button>
+																		</IconButton>
 
 																		{/* Ignore button */}
 																		<button
@@ -1434,18 +1630,18 @@ export function ToolsView() {
 																		)}
 
 																		{/* Edit button */}
-																		<button
-																			type="button"
+																		<IconButton
+																			ariaLabel={`Edit link ${bm.title}`}
 																			onClick={() => handleStartEdit(bm)}
 																			className="p-1.8 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg hover:bg-gray-50 hover:text-blue-500 text-gray-500 dark:text-gray-400 cursor-pointer"
 																			title="Edit Link"
 																		>
 																			<Edit3 size={12} />
-																		</button>
+																		</IconButton>
 
 																		{/* Delete button */}
-																		<button
-																			type="button"
+																		<IconButton
+																			ariaLabel={`Delete bookmark ${bm.title}`}
 																			onClick={() =>
 																				handleDeleteDeadBookmark(bm.id)
 																			}
@@ -1453,7 +1649,7 @@ export function ToolsView() {
 																			title="Delete Bookmark"
 																		>
 																			<Trash size={12} />
-																		</button>
+																		</IconButton>
 																	</div>
 																)}
 															</div>
@@ -1550,8 +1746,8 @@ export function ToolsView() {
 														<Eye size={13} />
 														Load Results
 													</button>
-													<button
-														type="button"
+													<IconButton
+														ariaLabel={`Delete scan log for ${entry.folderName}`}
 														onClick={() => {
 															if (
 																confirm("Delete this scan log from history?")
@@ -1565,7 +1761,7 @@ export function ToolsView() {
 														title="Delete Scan Log"
 													>
 														<Trash size={13} />
-													</button>
+													</IconButton>
 												</div>
 											</div>
 										))
@@ -1610,13 +1806,22 @@ export function ToolsView() {
 										}}
 										className="flex gap-2"
 									>
-										<input
-											type="text"
-											placeholder="e.g. dev.local"
-											value={newIgnoredDomain}
-											onChange={(e) => setNewIgnoredDomain(e.target.value)}
-											className="flex-1 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-blue-500 dark:text-white font-mono"
-										/>
+										<FormField
+											label="Domain to skip during link health scans"
+											srOnly
+											className="flex-1"
+										>
+											{(newIgnoredDomainId) => (
+												<input
+													id={newIgnoredDomainId}
+													type="text"
+													placeholder="e.g. dev.local"
+													value={newIgnoredDomain}
+													onChange={(e) => setNewIgnoredDomain(e.target.value)}
+													className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-blue-500 dark:text-white font-mono"
+												/>
+											)}
+										</FormField>
 										<button
 											type="submit"
 											className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer transition-all shadow"
@@ -1633,19 +1838,29 @@ export function ToolsView() {
 											Ignored Domains List ({ignoredSites.length})
 										</span>
 										{ignoredSites.length > 0 && (
-											<div className="relative w-48">
-												<Search
-													className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted dark:text-gray-500"
-													size={12}
-												/>
-												<input
-													type="text"
-													placeholder="Filter domains..."
-													value={ignoredSearch}
-													onChange={(e) => setIgnoredSearch(e.target.value)}
-													className="w-full pl-7 pr-3 py-1 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl dark:text-white text-xs outline-none focus:ring-1 focus:ring-blue-500"
-												/>
-											</div>
+											<FormField
+												label="Filter ignored domains"
+												srOnly
+												className="relative w-48"
+											>
+												{(ignoredSearchId) => (
+													<>
+														<Search
+															aria-hidden="true"
+															className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted dark:text-gray-500"
+															size={12}
+														/>
+														<input
+															id={ignoredSearchId}
+															type="text"
+															placeholder="Filter domains..."
+															value={ignoredSearch}
+															onChange={(e) => setIgnoredSearch(e.target.value)}
+															className="w-full pl-7 pr-3 py-1 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl dark:text-white text-xs outline-none focus:ring-1 focus:ring-blue-500"
+														/>
+													</>
+												)}
+											</FormField>
 										)}
 									</div>
 
@@ -1680,14 +1895,14 @@ export function ToolsView() {
 															<span className="font-mono text-xs text-gray-700 dark:text-gray-300 truncate pr-2">
 																{site}
 															</span>
-															<button
-																type="button"
+															<IconButton
+																ariaLabel={`Remove ignored domain ${site}`}
 																onClick={() => removeIgnoredSite(site)}
 																className="text-red-500 hover:text-red-700 dark:hover:text-red-400 p-1 hover:bg-red-50 dark:hover:bg-red-950/30 rounded transition-colors cursor-pointer"
 																title="Remove Domain"
 															>
 																<Trash size={12} />
-															</button>
+															</IconButton>
 														</div>
 													))}
 											</div>
