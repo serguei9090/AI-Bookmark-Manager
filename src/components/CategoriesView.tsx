@@ -18,6 +18,7 @@ import {
 } from "../services/aiService";
 import { useAppContext } from "../store";
 import type { Folder, Proposal } from "../types";
+import { applyCategoriesAutoSortMapping } from "../utils/aiSortUtils";
 import {
 	buildBlueprintFolderBookmarkCounts,
 	EMPTY_FOLDER_COUNTS,
@@ -99,14 +100,12 @@ export function CategoriesView() {
 				autoSortBookmarks(webBookmarks, aiFolders, settings),
 			);
 			if (mapping && Object.keys(mapping).length > 0) {
-				const updatedBms = bookmarks.map((b) => {
-					if (b.manuallyAssigned) return b;
-					const targetAiId = mapping[b.id];
-					if (targetAiId === undefined) return b;
-					return {
-						...b,
-						folderId: getRealFolderId(targetAiId),
-					};
+				const updatedBms = applyCategoriesAutoSortMapping({
+					bookmarks,
+					webBookmarks,
+					aiFolders,
+					mapping,
+					resolveRealFolderId: getRealFolderId,
 				});
 				batchUpdateBookmarks(updatedBms, "AI Auto-Sorted bookmarks");
 				alert(
