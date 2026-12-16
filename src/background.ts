@@ -24,6 +24,7 @@ import {
 } from "./types";
 import { decryptSettings } from "./utils/crypto";
 import { debugLog } from "./utils/debugLog";
+import { DEFAULT_LINK_PROBE_TIMEOUT_MS, probeLink } from "./utils/linkProbe";
 import { redactSecrets } from "./utils/redactSecrets";
 
 type FolderRef = { id: string; name: string };
@@ -561,72 +562,10 @@ chrome.bookmarks.onMoved.addListener((id, moveInfo) => {
 	});
 });
 
-type LinkCheckResult = { alive: boolean; status: number; message: string };
-
-async function checkLink(
-	url: string,
-	timeoutMs: number,
-): Promise<LinkCheckResult> {
-	const controller = new AbortController();
-	const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-
-	try {
-		const res = await fetch(url, {
-			method: "GET",
-			cache: "no-store",
-			signal: controller.signal,
-		});
-		clearTimeout(timeoutId);
-		if (res.status >= 400) {
-			return {
-				alive: false,
-				status: res.status,
-				message: `Status ${res.status}`,
-			};
-		}
-		return { alive: true, status: res.status, message: "OK" };
-	} catch (_err) {
-		clearTimeout(timeoutId);
-		if (controller.signal.aborted) {
-			return { alive: false, status: 408, message: "Timeout (8s)" };
-		}
-
-		// Fallback to mode: 'no-cors' GET
-		const noCorsController = new AbortController();
-		const noCorsTimeoutId = setTimeout(
-			() => noCorsController.abort(),
-			timeoutMs,
-		);
-
-		try {
-			await fetch(url, {
-				method: "GET",
-				mode: "no-cors",
-				signal: noCorsController.signal,
-				cache: "no-store",
-			});
-			clearTimeout(noCorsTimeoutId);
-			return {
-				alive: true,
-				status: 0,
-				message: "Reachable (CORS Opaque)",
-			};
-		} catch (_noCorsErr) {
-			clearTimeout(noCorsTimeoutId);
-			const isTimeout = noCorsController.signal.aborted;
-			return {
-				alive: false,
-				status: isTimeout ? 408 : 0,
-				message: isTimeout ? "Timeout (8s)" : "Unreachable / DNS Error",
-			};
-		}
-	}
-}
-
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 	if (message.type === "CHECK_LINK") {
-		const { url, timeoutMs = 8000 } = message;
-		checkLink(url, timeoutMs)
+		const { url, timeoutMs = DEFAULT_LINK_PROBE_TIMEOUT_MS } = message;
+		probeLink(url, { timeoutMs })
 			.then((result) => sendResponse(result))
 			.catch((err) =>
 				sendResponse({
