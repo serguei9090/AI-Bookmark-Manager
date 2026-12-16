@@ -27,7 +27,12 @@ import {
 	buildFolderChildrenMap,
 	getDescendantFolderIds,
 } from "../utils/folderUtils";
-import { getUrlDomain, isExtension, isUrlIgnored } from "../utils/urlUtils";
+import {
+	getSafeHttpUrl,
+	getUrlDomain,
+	isExtension,
+	isUrlIgnored,
+} from "../utils/urlUtils";
 
 interface ScanResult {
 	alive: boolean;
@@ -342,6 +347,7 @@ export function ToolsView() {
 	);
 	const [editTitle, setEditTitle] = useState("");
 	const [editUrl, setEditUrl] = useState("");
+	const [editUrlError, setEditUrlError] = useState<string | null>(null);
 	const [recheckingIds, setRecheckingIds] = useState<Record<string, boolean>>(
 		{},
 	);
@@ -743,11 +749,20 @@ export function ToolsView() {
 		setEditingBookmarkId(bm.id);
 		setEditTitle(bm.title);
 		setEditUrl(bm.url);
+		setEditUrlError(null);
 	};
 
 	const handleSaveEdit = (id: string) => {
-		if (!editTitle.trim() || !editUrl.trim()) return;
-		updateBookmark(id, { title: editTitle.trim(), url: editUrl.trim() });
+		const trimmedTitle = editTitle.trim();
+		const trimmedUrl = editUrl.trim();
+		if (!trimmedTitle || !trimmedUrl) return;
+		const safeUrl = getSafeHttpUrl(trimmedUrl);
+		if (!safeUrl) {
+			setEditUrlError("URL must use a valid http:// or https:// scheme.");
+			return;
+		}
+		updateBookmark(id, { title: trimmedTitle, url: safeUrl });
+		setEditUrlError(null);
 		setEditingBookmarkId(null);
 	};
 
@@ -1326,6 +1341,8 @@ export function ToolsView() {
 																"bg-amber-50 text-amber-705 dark:bg-amber-955/50 dark:text-amber-400 border-amber-150 dark:border-amber-900/30";
 														}
 
+														const safeUrl = getSafeHttpUrl(bm.url);
+
 														return (
 															<div
 																key={bm.id}
@@ -1345,18 +1362,28 @@ export function ToolsView() {
 																		<input
 																			type="text"
 																			value={editUrl}
-																			onChange={(e) =>
-																				setEditUrl(e.target.value)
-																			}
+																			onChange={(e) => {
+																				setEditUrl(e.target.value);
+																				if (editUrlError) setEditUrlError(null);
+																			}}
 																			placeholder="Bookmark URL..."
 																			className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded px-2.5 py-1.5 text-xs dark:text-white font-mono"
 																		/>
+																		{editUrlError && (
+																			<p
+																				role="alert"
+																				className="text-[11px] font-medium text-red-600 dark:text-red-400"
+																			>
+																				{editUrlError}
+																			</p>
+																		)}
 																		<div className="flex justify-end gap-2 text-xs">
 																			<button
 																				type="button"
-																				onClick={() =>
-																					setEditingBookmarkId(null)
-																				}
+																				onClick={() => {
+																					setEditUrlError(null);
+																					setEditingBookmarkId(null);
+																				}}
 																				className="text-gray-400 font-semibold px-2 py-1"
 																			>
 																				Cancel
@@ -1382,14 +1409,20 @@ export function ToolsView() {
 																				{bm.title}
 																			</h4>
 																		</div>
-																		<a
-																			href={bm.url}
-																			target="_blank"
-																			rel="noopener noreferrer"
-																			className="font-mono text-[10.5px] text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 hover:underline break-all block"
-																		>
-																			{bm.url}
-																		</a>
+																		{safeUrl ? (
+																			<a
+																				href={safeUrl}
+																				target="_blank"
+																				rel="noopener noreferrer"
+																				className="font-mono text-[10.5px] text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 hover:underline break-all block"
+																			>
+																				{bm.url}
+																			</a>
+																		) : (
+																			<span className="font-mono text-[10.5px] text-gray-500 dark:text-gray-400 break-all block">
+																				{bm.url}
+																			</span>
+																		)}
 																		<p className="text-[10px] text-gray-400 mt-1">
 																			Folder: {getFolderPathName(bm.folderId)}
 																		</p>
@@ -1399,15 +1432,26 @@ export function ToolsView() {
 																{!isEditing && (
 																	<div className="flex items-center gap-1.5 shrink-0 self-end md:self-center">
 																		{/* Open Link Manually */}
-																		<a
-																			href={bm.url}
-																			target="_blank"
-																			rel="noopener noreferrer"
-																			className="p-1.8 bg-white dark:bg-gray-800 border border-gray-250 dark:border-gray-700 rounded-lg hover:bg-gray-50 hover:text-blue-500 text-gray-500 dark:text-gray-400 cursor-pointer flex items-center justify-center"
-																			title="Open Link Manually"
-																		>
-																			<ExternalLink size={12} />
-																		</a>
+																		{safeUrl ? (
+																			<a
+																				href={safeUrl}
+																				target="_blank"
+																				rel="noopener noreferrer"
+																				className="p-1.8 bg-white dark:bg-gray-800 border border-gray-250 dark:border-gray-700 rounded-lg hover:bg-gray-50 hover:text-blue-500 text-gray-500 dark:text-gray-400 cursor-pointer flex items-center justify-center"
+																				title="Open Link Manually"
+																			>
+																				<ExternalLink size={12} />
+																			</a>
+																		) : (
+																			<button
+																				type="button"
+																				disabled
+																				className="p-1.8 bg-white dark:bg-gray-800 border border-gray-250 dark:border-gray-700 rounded-lg text-gray-400 dark:text-gray-600 opacity-50 cursor-not-allowed flex items-center justify-center"
+																				title="Only http:// and https:// links can be opened"
+																			>
+																				<ExternalLink size={12} />
+																			</button>
+																		)}
 
 																		{/* Recheck link manually */}
 																		<button

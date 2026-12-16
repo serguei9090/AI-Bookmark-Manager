@@ -24,7 +24,11 @@ import {
 	type Bookmark,
 	type Settings as SettingsType,
 } from "../types";
-import { getFaviconUrl, parseDomainName } from "../utils/urlUtils";
+import {
+	getFaviconUrl,
+	getSafeHttpUrl,
+	parseDomainName,
+} from "../utils/urlUtils";
 
 const isBookmarkProcessing = (b: Bookmark) =>
 	!b.aiFailed &&
@@ -258,7 +262,9 @@ export function SimplePopupView() {
 	};
 
 	const handleOpenBookmark = (url: string) => {
-		window.open(url, "_blank");
+		const safeUrl = getSafeHttpUrl(url);
+		if (!safeUrl) return;
+		window.open(safeUrl, "_blank", "noopener,noreferrer");
 	};
 
 	const handleOpenDashboard = (tab?: string) => {
@@ -846,134 +852,154 @@ export function SimplePopupView() {
 									</span>
 								</li>
 							) : (
-								filteredBookmarks.map((bm) => (
-									<li
-										key={bm.id}
-										onContextMenu={(e) => {
-											e.preventDefault();
-											const menuWidth = 130;
-											const menuHeight = 40;
-											setContextMenu({
-												x: Math.min(e.clientX, 430 - menuWidth - 8),
-												y: Math.min(e.clientY, 600 - menuHeight - 8),
-												bookmarkId: bm.id,
-											});
-										}}
-										className="w-full flex items-center justify-between gap-3 p-2.5 rounded-xl hover:bg-blue-50/50 dark:hover:bg-blue-900/10 border border-transparent hover:border-blue-100 dark:hover:border-blue-900/30 transition-all group bg-transparent"
-									>
-										{/* Main clickable area: opens link */}
-										<button
-											type="button"
-											onClick={() => handleOpenBookmark(bm.url)}
-											className="flex-1 text-left flex items-center gap-3 min-w-0 cursor-pointer border-0 bg-transparent p-0 outline-none"
+								filteredBookmarks.map((bm) => {
+									const safeUrl = getSafeHttpUrl(bm.url);
+									const faviconUrl = getFaviconUrl(bm.url);
+									return (
+										<li
+											key={bm.id}
+											onContextMenu={(e) => {
+												e.preventDefault();
+												const menuWidth = 130;
+												const menuHeight = 40;
+												setContextMenu({
+													x: Math.min(e.clientX, 430 - menuWidth - 8),
+													y: Math.min(e.clientY, 600 - menuHeight - 8),
+													bookmarkId: bm.id,
+												});
+											}}
+											className="w-full flex items-center justify-between gap-3 p-2.5 rounded-xl hover:bg-blue-50/50 dark:hover:bg-blue-900/10 border border-transparent hover:border-blue-100 dark:hover:border-blue-900/30 transition-all group bg-transparent"
 										>
-											{/* Favicon */}
-											<div className="w-8 h-8 rounded-lg bg-gray-50 dark:bg-gray-800 p-1.5 border border-gray-200 dark:border-gray-800 flex items-center justify-center flex-shrink-0 group-hover:scale-105 transition-transform">
-												{getFaviconUrl(bm.url) ? (
-													<img
-														src={getFaviconUrl(bm.url)}
-														alt=""
-														onError={(e) => {
-															(e.target as HTMLImageElement).style.display =
-																"none";
-														}}
-														className="w-5 h-5 object-contain"
-														referrerPolicy="no-referrer"
-													/>
-												) : (
-													<Globe size={14} className="text-gray-400" />
-												)}
-											</div>
-
-											{/* Bookmark details */}
-											<div className="flex-1 min-w-0">
-												<div className="flex items-center gap-1.5">
-													<span className="font-semibold text-xs text-gray-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 truncate block">
-														{bm.title}
-													</span>
-													<ExternalLink
-														size={10}
-														className="text-gray-400 opacity-0 group-hover:opacity-100 transition-opacity"
-													/>
+											{/* Main clickable area: opens link */}
+											<button
+												type="button"
+												onClick={() => handleOpenBookmark(bm.url)}
+												title={
+													safeUrl
+														? undefined
+														: "Only http:// and https:// links can be opened"
+												}
+												className={`flex-1 text-left flex items-center gap-3 min-w-0 border-0 bg-transparent p-0 outline-none ${
+													safeUrl ? "cursor-pointer" : "cursor-default"
+												}`}
+											>
+												{/* Favicon */}
+												<div className="w-8 h-8 rounded-lg bg-gray-50 dark:bg-gray-800 p-1.5 border border-gray-200 dark:border-gray-800 flex items-center justify-center flex-shrink-0 group-hover:scale-105 transition-transform">
+													{faviconUrl ? (
+														<img
+															src={faviconUrl}
+															alt=""
+															onError={(e) => {
+																(e.target as HTMLImageElement).style.display =
+																	"none";
+															}}
+															className="w-5 h-5 object-contain"
+															referrerPolicy="no-referrer"
+														/>
+													) : (
+														<Globe size={14} className="text-gray-400" />
+													)}
 												</div>
-												<span className="text-[10px] text-gray-500 dark:text-gray-450 truncate block mt-0.5">
-													{parseDomainName(bm.url)}
-												</span>
-											</div>
-										</button>
 
-										{/* Sibling controls */}
-										<div className="flex items-center gap-2 shrink-0">
-											{(() => {
-												const effectiveFolderId =
-													settings.monitoredFolderId ||
-													folders.find((f) => f.name.toLowerCase() === "tosort")
-														?.id ||
-													"";
-												const isUnorganized =
-													settings.autoOrganizeEnabled &&
-													effectiveFolderId !== "" &&
-													bm.folderId === effectiveFolderId &&
-													!bm.summary;
-												if (!bm.aiFailed && !isUnorganized) return null;
-
-												if (isBookmarkProcessing(bm)) {
-													return (
-														<div
-															className="flex items-center gap-1 shrink-0 ml-1.5 text-blue-600 dark:text-blue-400"
-															title="AI Auto-Organize is processing this bookmark"
+												{/* Bookmark details */}
+												<div className="flex-1 min-w-0">
+													<div className="flex items-center gap-1.5">
+														<span
+															className={`font-semibold text-xs text-gray-900 dark:text-white truncate block ${
+																safeUrl
+																	? "group-hover:text-blue-600 dark:group-hover:text-blue-400"
+																	: ""
+															}`}
 														>
-															<Loader2 size={12} className="animate-spin" />
-															<span className="text-[9px] font-bold">
-																Processing…
-															</span>
+															{bm.title}
+														</span>
+														{safeUrl && (
+															<ExternalLink
+																size={10}
+																className="text-gray-400 opacity-0 group-hover:opacity-100 transition-opacity"
+															/>
+														)}
+													</div>
+													<span className="text-[10px] text-gray-500 dark:text-gray-450 truncate block mt-0.5">
+														{parseDomainName(bm.url)}
+													</span>
+												</div>
+											</button>
+
+											{/* Sibling controls */}
+											<div className="flex items-center gap-2 shrink-0">
+												{(() => {
+													const effectiveFolderId =
+														settings.monitoredFolderId ||
+														folders.find(
+															(f) => f.name.toLowerCase() === "tosort",
+														)?.id ||
+														"";
+													const isUnorganized =
+														settings.autoOrganizeEnabled &&
+														effectiveFolderId !== "" &&
+														bm.folderId === effectiveFolderId &&
+														!bm.summary;
+													if (!bm.aiFailed && !isUnorganized) return null;
+
+													if (isBookmarkProcessing(bm)) {
+														return (
+															<div
+																className="flex items-center gap-1 shrink-0 ml-1.5 text-blue-600 dark:text-blue-400"
+																title="AI Auto-Organize is processing this bookmark"
+															>
+																<Loader2 size={12} className="animate-spin" />
+																<span className="text-[9px] font-bold">
+																	Processing…
+																</span>
+															</div>
+														);
+													}
+
+													return (
+														<div className="flex items-center gap-1.5 shrink-0 ml-1.5">
+															<AlertCircle
+																size={12}
+																className="text-red-500 shrink-0"
+																title="AI Auto-Organize Failed"
+															/>
+															<button
+																type="button"
+																className="text-[9px] font-bold bg-red-50 hover:bg-red-100 text-red-700 dark:bg-red-950/30 dark:text-red-400 dark:hover:bg-red-900/30 px-1.5 py-0.5 rounded cursor-pointer transition-all active:scale-95 shrink-0 flex items-center gap-0.5"
+																title="Click to retry AI auto-organization"
+																onClick={(e) => {
+																	e.preventDefault();
+																	e.stopPropagation();
+																	triggerAutoOrganize(
+																		bm.id,
+																		bm.title,
+																		bm.url,
+																		bm.folderId,
+																		true,
+																	);
+																}}
+															>
+																<RefreshCw
+																	size={8}
+																	className="animate-spin-hover"
+																/>
+																<span>Retry</span>
+															</button>
 														</div>
 													);
-												}
+												})()}
 
-												return (
-													<div className="flex items-center gap-1.5 shrink-0 ml-1.5">
-														<AlertCircle
-															size={12}
-															className="text-red-500 shrink-0"
-															title="AI Auto-Organize Failed"
-														/>
-														<button
-															type="button"
-															className="text-[9px] font-bold bg-red-50 hover:bg-red-100 text-red-700 dark:bg-red-950/30 dark:text-red-400 dark:hover:bg-red-900/30 px-1.5 py-0.5 rounded cursor-pointer transition-all active:scale-95 shrink-0 flex items-center gap-0.5"
-															title="Click to retry AI auto-organization"
-															onClick={(e) => {
-																e.preventDefault();
-																e.stopPropagation();
-																triggerAutoOrganize(
-																	bm.id,
-																	bm.title,
-																	bm.url,
-																	bm.folderId,
-																	true,
-																);
-															}}
-														>
-															<RefreshCw
-																size={8}
-																className="animate-spin-hover"
-															/>
-															<span>Retry</span>
-														</button>
-													</div>
-												);
-											})()}
-
-											{/* Optional folder indication */}
-											{bm.folderId && (
-												<span className="text-[9px] font-bold bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 px-1.5 py-0.5 rounded-md flex items-center gap-1 shrink-0">
-													<Folder size={8} />
-													{folders.find((f) => f.id === bm.folderId)?.name}
-												</span>
-											)}
-										</div>
-									</li>
-								))
+												{/* Optional folder indication */}
+												{bm.folderId && (
+													<span className="text-[9px] font-bold bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 px-1.5 py-0.5 rounded-md flex items-center gap-1 shrink-0">
+														<Folder size={8} />
+														{folders.find((f) => f.id === bm.folderId)?.name}
+													</span>
+												)}
+											</div>
+										</li>
+									);
+								})
 							)}
 						</ul>
 					</div>

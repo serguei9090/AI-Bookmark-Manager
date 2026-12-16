@@ -19,7 +19,11 @@ import { summarizeBookmark } from "../services/aiService";
 import { useAppContext } from "../store";
 import { AI_PROCESSING_STALE_MS, type Bookmark } from "../types";
 import { redactSecrets } from "../utils/redactSecrets";
-import { parseDomainName, parseUrlDisplayInfo } from "../utils/urlUtils";
+import {
+	getSafeHttpUrl,
+	parseDomainName,
+	parseUrlDisplayInfo,
+} from "../utils/urlUtils";
 
 export function BookmarksView() {
 	const {
@@ -604,6 +608,7 @@ export function BookmarksView() {
 				) : (
 					paginatedBookmarks.map((bm) => {
 						const hasSummary = bm.summary && bm.summary.trim().length > 0;
+						const safeUrl = getSafeHttpUrl(bm.url);
 						const { faviconUrl, domainName } = parseUrlDisplayInfo(bm.url);
 						const folderName =
 							(bm.folderId ? folderNameById.get(bm.folderId) : undefined) ??
@@ -633,18 +638,27 @@ export function BookmarksView() {
 
 									<div className="flex-1 min-w-0 pr-4">
 										<div className="flex items-center gap-2 flex-wrap">
-											<a
-												href={bm.url}
-												target="_blank"
-												rel="noreferrer"
-												className="text-base font-semibold text-gray-900 dark:text-white dark:hover:text-blue-400 hover:text-blue-600 truncate transition-colors flex items-center gap-1.5"
-											>
-												{bm.title}
-												<ExternalLink
-													size={14}
-													className="opacity-0 group-hover:opacity-100 transition-opacity text-gray-400"
-												/>
-											</a>
+											{safeUrl ? (
+												<a
+													href={safeUrl}
+													target="_blank"
+													rel="noopener noreferrer"
+													className="text-base font-semibold text-gray-900 dark:text-white dark:hover:text-blue-400 hover:text-blue-600 truncate transition-colors flex items-center gap-1.5"
+												>
+													{bm.title}
+													<ExternalLink
+														size={14}
+														className="opacity-0 group-hover:opacity-100 transition-opacity text-gray-400"
+													/>
+												</a>
+											) : (
+												<span
+													className="text-base font-semibold text-gray-900 dark:text-white truncate flex items-center gap-1.5"
+													title="Only http:// and https:// links can be opened"
+												>
+													{bm.title}
+												</span>
+											)}
 											{(() => {
 												const isUnorganized =
 													settings.autoOrganizeEnabled &&
