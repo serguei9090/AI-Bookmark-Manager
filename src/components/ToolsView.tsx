@@ -22,6 +22,11 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAppContext } from "../store";
 import type { Bookmark, HealthScanHistoryEntry } from "../types";
+import {
+	buildFolderBookmarkCounts,
+	buildFolderChildrenMap,
+	getDescendantFolderIds,
+} from "../utils/folderUtils";
 import { getUrlDomain, isExtension, isUrlIgnored } from "../utils/urlUtils";
 
 interface ScanResult {
@@ -389,35 +394,31 @@ export function ToolsView() {
 		lastScanResults,
 	]);
 
-	// Recursive helper to get all child folders
-	const getFolderDescendants = useCallback(
-		(folderId: string): string[] => {
-			const children = folders.filter((f) => f.parentId === folderId);
-			return [folderId, ...children.flatMap((c) => getFolderDescendants(c.id))];
-		},
-		[folders],
-	);
-
-	const getFolderBookmarkCount = useCallback(
-		(fid: string): number => {
-			const descendantIds = getFolderDescendants(fid);
-			return bookmarks.filter(
-				(b) => b.folderId !== null && descendantIds.includes(b.folderId),
-			).length;
-		},
-		[bookmarks, getFolderDescendants],
-	);
+	const { folderChildrenMap, folderCountsMap } = useMemo(() => {
+		const childrenMap = buildFolderChildrenMap(folders);
+		return {
+			folderChildrenMap: childrenMap,
+			folderCountsMap: buildFolderBookmarkCounts(
+				folders,
+				bookmarks,
+				childrenMap,
+			),
+		};
+	}, [folders, bookmarks]);
 
 	// Filter bookmarks to scan based on folder selection
 	const bookmarksToScan = useMemo(() => {
 		if (selectedFolderId === "all") {
 			return bookmarks;
 		}
-		const folderIds = getFolderDescendants(selectedFolderId);
-		return bookmarks.filter(
-			(b) => b.folderId !== null && folderIds.includes(b.folderId),
+		const folderIds = getDescendantFolderIds(
+			selectedFolderId,
+			folderChildrenMap,
 		);
-	}, [bookmarks, selectedFolderId, getFolderDescendants]);
+		return bookmarks.filter(
+			(b) => b.folderId !== null && folderIds.has(b.folderId),
+		);
+	}, [bookmarks, selectedFolderId, folderChildrenMap]);
 
 	const checkUrl = useCallback(async (url: string, signal: AbortSignal) => {
 		return checkUrlConnectivity(url, signal);
@@ -1058,7 +1059,8 @@ export function ToolsView() {
 												</option>
 												{folders.map((f) => (
 													<option key={f.id} value={f.id}>
-														📁 {f.name} ({getFolderBookmarkCount(f.id)})
+														📁 {f.name} ({folderCountsMap.get(f.id)?.total ?? 0}
+														)
 													</option>
 												))}
 											</select>

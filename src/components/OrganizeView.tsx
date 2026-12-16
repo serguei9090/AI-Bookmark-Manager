@@ -21,10 +21,14 @@ import {
 	Unlock,
 	X,
 } from "lucide-react";
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { autoSortBookmarks, withRetry } from "../services/aiService";
 import { useAppContext } from "../store";
 import type { Folder as FolderType } from "../types";
+import {
+	buildFolderBookmarkCounts,
+	EMPTY_FOLDER_COUNTS,
+} from "../utils/folderUtils";
 import { getFaviconUrl, parseDomainName } from "../utils/urlUtils";
 
 const CHROME_ROOT_IDS = new Set(["0", "1", "2", "3"]);
@@ -170,27 +174,9 @@ export function OrganizeView() {
 		setExpandedFolders((prev) => ({ ...prev, [id]: !prev[id] }));
 	};
 
-	const getFolderBookmarkCounts = useCallback(
-		(folderId: string) => {
-			const getDescendantFolderIds = (fid: string): string[] => {
-				const children = folders.filter((f) => f.parentId === fid);
-				return [fid, ...children.flatMap((c) => getDescendantFolderIds(c.id))];
-			};
-			const allFolderIds = getDescendantFolderIds(folderId);
-			const direct = bookmarks.filter((b) => b.folderId === folderId).length;
-			const total = bookmarks.filter(
-				(b) => b.folderId !== null && allFolderIds.includes(b.folderId),
-			).length;
-			return { direct, total, hasSubfolders: allFolderIds.length > 1 };
-		},
+	const folderCountsMap = useMemo(
+		() => buildFolderBookmarkCounts(folders, bookmarks),
 		[folders, bookmarks],
-	);
-
-	const getFolderBookmarkCount = useCallback(
-		(folderId: string): number => {
-			return getFolderBookmarkCounts(folderId).total;
-		},
-		[getFolderBookmarkCounts],
 	);
 
 	// Find folders that recursively contain 0 bookmarks (excluding Chrome roots, monitored folder, and metadata sync folder)
@@ -198,9 +184,9 @@ export function OrganizeView() {
 		return folders.filter(
 			(f) =>
 				isFolderEligibleForEmptyPrune(f, settings.monitoredFolderId) &&
-				getFolderBookmarkCount(f.id) === 0,
+				(folderCountsMap.get(f.id)?.total ?? 0) === 0,
 		);
-	}, [folders, getFolderBookmarkCount, settings.monitoredFolderId]);
+	}, [folders, folderCountsMap, settings.monitoredFolderId]);
 
 	// Get real folder list tree nodes
 	const rootRealFolders = useMemo(() => {
@@ -606,9 +592,10 @@ export function OrganizeView() {
 		const isSelected = selectedFolderFilter === node.id;
 		const isMonitored = isMonitoredFolder(node, settings.monitoredFolderId);
 		const isMetadata = isMetadataFolder(node);
+		const nodeCounts = folderCountsMap.get(node.id) ?? EMPTY_FOLDER_COUNTS;
 		const isFolderEmpty =
 			isFolderEligibleForEmptyPrune(node, settings.monitoredFolderId) &&
-			getFolderBookmarkCount(node.id) === 0;
+			nodeCounts.total === 0;
 
 		return (
 			<div key={node.id} className="select-none">
@@ -690,13 +677,12 @@ export function OrganizeView() {
 							<span className="truncate text-xs flex items-center gap-1">
 								<span className="truncate">{node.name}</span>
 								<span className="text-[10px] text-gray-400 dark:text-gray-500 font-normal shrink-0">
-									({(() => {
-										const { direct, total, hasSubfolders } =
-											getFolderBookmarkCounts(node.id);
-										return hasSubfolders && total !== direct
-											? `${direct} / ${total}`
-											: `${direct}`;
-									})()})
+									(
+									{nodeCounts.hasSubfolders &&
+									nodeCounts.total !== nodeCounts.direct
+										? `${nodeCounts.direct} / ${nodeCounts.total}`
+										: `${nodeCounts.direct}`}
+									)
 								</span>
 								{isFolderEmpty && (
 									<span className="text-[9px] bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-450 px-1.5 py-0.2 rounded font-medium shrink-0 scale-90 origin-left border border-amber-100 dark:border-amber-900/30">
@@ -981,7 +967,7 @@ export function OrganizeView() {
 													);
 													if (!f) return "Selected Folder";
 													const { direct, total, hasSubfolders } =
-														getFolderBookmarkCounts(f.id);
+														folderCountsMap.get(f.id) ?? EMPTY_FOLDER_COUNTS;
 													return `${f.name} (${direct} direct${hasSubfolders && total !== direct ? `, ${total} total` : ""} items)`;
 												})()}
 									</span>
@@ -1224,7 +1210,8 @@ export function OrganizeView() {
 															<span className="text-[10px] text-gray-400 group-hover/item:text-gray-600 font-mono shrink-0">
 																({(() => {
 																	const { direct, total, hasSubfolders } =
-																		getFolderBookmarkCounts(f.id);
+																		folderCountsMap.get(f.id) ??
+																		EMPTY_FOLDER_COUNTS;
 																	return hasSubfolders && total !== direct
 																		? `${direct} / ${total}`
 																		: `${direct}`;
