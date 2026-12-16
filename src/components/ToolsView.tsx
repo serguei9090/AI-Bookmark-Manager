@@ -27,6 +27,7 @@ import {
 	buildFolderChildrenMap,
 	getDescendantFolderIds,
 } from "../utils/folderUtils";
+import { type LinkCheckResult, probeLink } from "../utils/linkProbe";
 import {
 	getSafeHttpUrl,
 	getUrlDomain,
@@ -34,11 +35,7 @@ import {
 	isUrlIgnored,
 } from "../utils/urlUtils";
 
-interface ScanResult {
-	alive: boolean;
-	status: number;
-	message: string;
-}
+type ScanResult = LinkCheckResult;
 
 const performSingleCheck = async (
 	url: string,
@@ -72,79 +69,7 @@ const performSingleCheck = async (
 		});
 	}
 
-	const controller = new AbortController();
-	const onAbort = () => controller.abort();
-	signal.addEventListener("abort", onAbort);
-
-	const timeoutId = setTimeout(() => {
-		controller.abort();
-	}, timeoutMs);
-
-	try {
-		// First try standard fetch request
-		const res = await fetch(url, {
-			method: "GET",
-			signal: controller.signal,
-			cache: "no-store",
-		});
-		clearTimeout(timeoutId);
-		signal.removeEventListener("abort", onAbort);
-
-		if (res.status >= 400) {
-			return {
-				alive: false,
-				status: res.status,
-				message: `Status ${res.status}`,
-			};
-		}
-		return { alive: true, status: res.status, message: "OK" };
-	} catch (_err) {
-		clearTimeout(timeoutId);
-		signal.removeEventListener("abort", onAbort);
-
-		if (controller.signal.aborted) {
-			if (signal.aborted) {
-				throw new Error("Aborted");
-			}
-			return { alive: false, status: 408, message: "Timeout (8s)" };
-		}
-
-		// Fallback to mode: 'no-cors' GET
-		const noCorsController = new AbortController();
-		const onAbortNoCors = () => noCorsController.abort();
-		signal.addEventListener("abort", onAbortNoCors);
-
-		const noCorsTimeoutId = setTimeout(() => {
-			noCorsController.abort();
-		}, timeoutMs);
-
-		try {
-			await fetch(url, {
-				method: "GET",
-				mode: "no-cors",
-				signal: noCorsController.signal,
-				cache: "no-store",
-			});
-			clearTimeout(noCorsTimeoutId);
-			signal.removeEventListener("abort", onAbortNoCors);
-
-			return { alive: true, status: 0, message: "Reachable (CORS Opaque)" };
-		} catch (_noCorsErr) {
-			clearTimeout(noCorsTimeoutId);
-			signal.removeEventListener("abort", onAbortNoCors);
-
-			if (signal.aborted) {
-				throw new Error("Aborted");
-			}
-
-			const isTimeout = noCorsController.signal.aborted;
-			return {
-				alive: false,
-				status: isTimeout ? 408 : 0,
-				message: isTimeout ? "Timeout (8s)" : "Unreachable / DNS Error",
-			};
-		}
-	}
+	return probeLink(url, { signal, timeoutMs });
 };
 
 const checkUrlConnectivity = async (
