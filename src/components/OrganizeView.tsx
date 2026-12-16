@@ -29,7 +29,11 @@ import {
 	buildFolderBookmarkCounts,
 	EMPTY_FOLDER_COUNTS,
 } from "../utils/folderUtils";
-import { getFaviconUrl, parseDomainName } from "../utils/urlUtils";
+import {
+	getFaviconUrl,
+	getSafeHttpUrl,
+	parseDomainName,
+} from "../utils/urlUtils";
 
 const CHROME_ROOT_IDS = new Set(["0", "1", "2", "3"]);
 
@@ -1346,18 +1350,33 @@ export function OrganizeView() {
 											{/* Bookmark Title */}
 											<td className="p-3">
 												<div className="flex flex-col min-w-0 pr-4 whitespace-normal break-words">
-													<a
-														href={bm.url}
-														target="_blank"
-														rel="noreferrer"
-														className="font-semibold text-gray-800 dark:text-gray-200 hover:text-blue-600 dark:hover:text-blue-400 transition-colors flex items-center gap-1.5 flex-wrap whitespace-normal break-words"
-													>
-														<span>{bm.title}</span>
-														<ExternalLink
-															size={11}
-															className="opacity-0 group-hover:opacity-100 transition-opacity text-gray-400 shrink-0"
-														/>
-													</a>
+													{(() => {
+														const safeUrl = getSafeHttpUrl(bm.url);
+														if (safeUrl) {
+															return (
+																<a
+																	href={safeUrl}
+																	target="_blank"
+																	rel="noopener noreferrer"
+																	className="font-semibold text-gray-800 dark:text-gray-200 hover:text-blue-600 dark:hover:text-blue-400 transition-colors flex items-center gap-1.5 flex-wrap whitespace-normal break-words"
+																>
+																	<span>{bm.title}</span>
+																	<ExternalLink
+																		size={11}
+																		className="opacity-0 group-hover:opacity-100 transition-opacity text-gray-400 shrink-0"
+																	/>
+																</a>
+															);
+														}
+														return (
+															<span
+																className="font-semibold text-gray-800 dark:text-gray-200 flex items-center gap-1.5 flex-wrap whitespace-normal break-words"
+																title="Only http:// and https:// links can be opened"
+															>
+																<span>{bm.title}</span>
+															</span>
+														);
+													})()}
 													<span className="text-[10px] text-gray-500 dark:text-gray-400 mt-1 font-mono break-all select-all whitespace-normal">
 														{bm.url}
 													</span>

@@ -2,10 +2,26 @@
 export const isExtension =
 	typeof chrome !== "undefined" && chrome.bookmarks !== undefined;
 
+/** Validate a URL string and return its normalized href only for http: or https: schemes */
+export const getSafeHttpUrl = (urlStr: string): string | null => {
+	try {
+		const parsed = new URL(urlStr);
+		if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+			return null;
+		}
+		return parsed.href;
+	} catch {
+		return null;
+	}
+};
+
 /** Resolve a favicon image URL for a given web link */
 export const getFaviconUrl = (urlStr: string): string => {
+	const safeUrl = getSafeHttpUrl(urlStr);
+	if (!safeUrl) return "";
 	try {
-		const url = new URL(urlStr);
+		const url = new URL(safeUrl);
+		if (!url.hostname) return "";
 		return `https://www.google.com/s2/favicons?domain=${url.hostname}&sz=64`;
 	} catch {
 		return "";
