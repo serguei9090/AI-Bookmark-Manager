@@ -22,6 +22,8 @@ import {
 	formatDebugLog,
 	readDebugLog,
 } from "../utils/debugLog";
+import { FormField } from "./ui/FormField";
+import { ToggleSwitch } from "./ui/ToggleSwitch";
 
 export function SettingsView() {
 	const { settings, setSettings, bookmarks, folders, triggerAutoOrganize } =
@@ -180,9 +182,10 @@ export function SettingsView() {
 							</select>
 						</div>
 
-						<div className="min-w-0">
-							<label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2 flex items-center justify-between gap-2 flex-wrap">
-								<span>Model Selection</span>
+						<FormField
+							label="Model Selection"
+							className="min-w-0"
+							actions={
 								<div className="flex items-center gap-1.5">
 									<button
 										type="button"
@@ -206,84 +209,90 @@ export function SettingsView() {
 										{isFetching ? "Fetching..." : "Auto-Fetch List"}
 									</button>
 								</div>
-							</label>
-
-							{/* Connection Test Status banner */}
-							{testStatus && (
-								<div
-									className={`mb-2 flex items-start gap-2 text-xs border rounded-lg px-3 py-2 ${
-										testStatus.type === "success"
-											? "text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800"
-											: "text-red-800 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border-red-300 dark:border-red-800"
-									}`}
-								>
-									<AlertCircle size={13} className="mt-0.5 shrink-0" />
-									<span>{testStatus.message}</span>
-								</div>
-							)}
-
-							{/* Error banner */}
-							{fetchError && (
-								<div className="mb-2 flex items-start gap-2 text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg px-3 py-2">
-									<AlertCircle size={13} className="mt-0.5 shrink-0" />
-									<span>{fetchError}</span>
-								</div>
-							)}
-
-							<div className="flex gap-2 min-w-0">
-								<select
-									className="flex-1 min-w-0 w-full bg-white dark:bg-gray-900 border border-border-control rounded-xl px-4 py-2.5 dark:text-white focus:ring-2 focus:ring-focus-ring transition-all font-mono text-sm"
-									value={isCustom ? "custom-defined" : settings.model}
-									onChange={(e) => {
-										const mVal = e.target.value;
-										if (mVal === "custom-defined") {
-											setIsCustom(true);
-											setSettings({ ...settings, model: "" });
-										} else {
-											setIsCustom(false);
-											const limit = modelMeta[mVal]?.outputTokenLimit ?? 0;
-											setSettings({
-												...settings,
-												model: mVal,
-												maxTokens: limit,
-											});
-										}
-									}}
-								>
-									{fetchedModels.length === 0 ? (
-										<option value={settings.model || ""} disabled>
-											{settings.model ||
-												"— Click Auto-Fetch List to load models —"}
-										</option>
-									) : (
-										fetchedModels.map((m) => (
-											<option key={m} value={m}>
-												{m}
-											</option>
-										))
+							}
+						>
+							{(modelSelectId) => (
+								<>
+									{/* Connection Test Status banner */}
+									{testStatus && (
+										<div
+											className={`mb-2 flex items-start gap-2 text-xs border rounded-lg px-3 py-2 ${
+												testStatus.type === "success"
+													? "text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800"
+													: "text-red-800 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border-red-300 dark:border-red-800"
+											}`}
+										>
+											<AlertCircle size={13} className="mt-0.5 shrink-0" />
+											<span>{testStatus.message}</span>
+										</div>
 									)}
-									<option value="custom-defined">
-										— Enter custom model name —
-									</option>
-								</select>
-							</div>
 
-							{fetchedModels.length === 0 && !fetchError && (
-								<p className="text-[11px] text-text-muted mt-1.5">
-									No models loaded yet — click{" "}
-									<strong className="font-semibold text-gray-800 dark:text-gray-200">
-										Auto-Fetch List
-									</strong>{" "}
-									to pull live models from the endpoint.
-								</p>
+									{/* Error banner */}
+									{fetchError && (
+										<div className="mb-2 flex items-start gap-2 text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg px-3 py-2">
+											<AlertCircle size={13} className="mt-0.5 shrink-0" />
+											<span>{fetchError}</span>
+										</div>
+									)}
+
+									<div className="flex gap-2 min-w-0">
+										<select
+											id={modelSelectId}
+											className="flex-1 min-w-0 w-full bg-white dark:bg-gray-900 border border-border-control rounded-xl px-4 py-2.5 dark:text-white focus:ring-2 focus:ring-focus-ring transition-all font-mono text-sm"
+											value={isCustom ? "custom-defined" : settings.model}
+											onChange={(e) => {
+												const mVal = e.target.value;
+												if (mVal === "custom-defined") {
+													setIsCustom(true);
+													setSettings({ ...settings, model: "" });
+												} else {
+													setIsCustom(false);
+													const limit = modelMeta[mVal]?.outputTokenLimit ?? 0;
+													setSettings({
+														...settings,
+														model: mVal,
+														maxTokens: limit,
+													});
+												}
+											}}
+										>
+											{fetchedModels.length === 0 ? (
+												<option value={settings.model || ""} disabled>
+													{settings.model ||
+														"— Click Auto-Fetch List to load models —"}
+												</option>
+											) : (
+												fetchedModels.map((m) => (
+													<option key={m} value={m}>
+														{m}
+													</option>
+												))
+											)}
+											<option value="custom-defined">
+												— Enter custom model name —
+											</option>
+										</select>
+									</div>
+
+									{fetchedModels.length === 0 && !fetchError && (
+										<p className="text-[11px] text-text-muted mt-1.5">
+											No models loaded yet — click{" "}
+											<strong className="font-semibold text-gray-800 dark:text-gray-200">
+												Auto-Fetch List
+											</strong>{" "}
+											to pull live models from the endpoint.
+										</p>
+									)}
+									{fetchedModels.length > 0 && (
+										<p className="text-[11px] text-emerald-700 dark:text-emerald-400 mt-1.5">
+											✓ {fetchedModels.length} model
+											{fetchedModels.length !== 1 ? "s" : ""} loaded from
+											endpoint
+										</p>
+									)}
+								</>
 							)}
-							{fetchedModels.length > 0 && (
-								<p className="text-[11px] text-emerald-700 dark:text-emerald-400 mt-1.5">
-									✓ {fetchedModels.length} model
-									{fetchedModels.length !== 1 ? "s" : ""} loaded from endpoint
-								</p>
-							)}
-						</div>
+						</FormField>
 					</div>
 
 					{isCustom && (
@@ -628,28 +637,23 @@ export function SettingsView() {
 				<div className="flex items-center justify-between border-b border-gray-100 dark:border-gray-700 pb-3">
 					<div className="flex items-center gap-2">
 						<Sparkles className="text-blue-500" size={20} />
-						<h3 className="font-semibold text-lg dark:text-white">
+						<h3
+							id="settings-auto-organize-heading"
+							className="font-semibold text-lg dark:text-white"
+						>
 							AI Auto-Organize
 						</h3>
 					</div>
-					<button
-						type="button"
-						onClick={() =>
+					<ToggleSwitch
+						checked={settings.autoOrganizeEnabled}
+						onChange={(nextChecked) =>
 							setSettings({
 								...settings,
-								autoOrganizeEnabled: !settings.autoOrganizeEnabled,
+								autoOrganizeEnabled: nextChecked,
 							})
 						}
-						className={`w-12 h-6 rounded-full transition-colors flex items-center ${
-							settings.autoOrganizeEnabled ? "bg-blue-600" : "bg-gray-300"
-						} px-1`}
-					>
-						<div
-							className={`w-4 h-4 rounded-full bg-white transition-transform ${
-								settings.autoOrganizeEnabled ? "translate-x-6" : "translate-x-0"
-							}`}
-						/>
-					</button>
+						ariaLabelledBy="settings-auto-organize-heading"
+					/>
 				</div>
 
 				<p className="text-sm text-gray-500 dark:text-gray-400">
@@ -1023,17 +1027,13 @@ export function SettingsView() {
 					</p>
 				</div>
 				<div className="flex items-center gap-4">
-					<button
-						type="button"
-						onClick={() =>
-							setSettings({ ...settings, darkMode: !settings.darkMode })
+					<ToggleSwitch
+						checked={settings.darkMode}
+						onChange={(nextChecked) =>
+							setSettings({ ...settings, darkMode: nextChecked })
 						}
-						className={`w-12 h-6 rounded-full transition-colors flex items-center ${settings.darkMode ? "bg-blue-600" : "bg-gray-300"} px-1`}
-					>
-						<div
-							className={`w-4 h-4 rounded-full bg-white transition-transform ${settings.darkMode ? "translate-x-6" : "translate-x-0"}`}
-						/>
-					</button>
+						ariaLabel="Toggle dark mode"
+					/>
 
 					<button
 						type="button"

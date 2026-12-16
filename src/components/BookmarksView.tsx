@@ -24,6 +24,8 @@ import {
 	parseDomainName,
 	parseUrlDisplayInfo,
 } from "../utils/urlUtils";
+import { FormField } from "./ui/FormField";
+import { IconButton } from "./ui/IconButton";
 
 export function BookmarksView() {
 	const {
@@ -558,36 +560,55 @@ export function BookmarksView() {
 
 			{/* FILTER AND SEARCH CONTROLS */}
 			<div className="flex flex-col sm:flex-row gap-3 items-center">
-				<div className="relative flex-1 w-full">
-					<Search
-						className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400"
-						size={18}
-					/>
-					<input
-						type="text"
-						placeholder="Search tags, friendly title, URLs, or summarized context..."
-						value={search}
-						onChange={(e) => setSearch(e.target.value)}
-						className="w-full pl-11 pr-4 py-2.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-blue-500 dark:text-white text-sm"
-					/>
-				</div>
-
-				<select
-					value={selectedFolderFilter}
-					onChange={(e) => setSelectedFolderFilter(e.target.value)}
-					className="w-full sm:w-56 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-2.5 dark:text-white text-sm focus:ring-2 focus:ring-blue-500"
+				<FormField
+					label="Search bookmarks"
+					srOnly
+					className="relative flex-1 w-full"
 				>
-					<option value="all">📁 All Folders</option>
-					<option value="uncategorized">📂 Uncategorized</option>
-					<option divider="true" disabled>
-						──────────
-					</option>
-					{folders.map((f) => (
-						<option key={f.id} value={f.id}>
-							{f.name}
-						</option>
-					))}
-				</select>
+					{(searchId) => (
+						<>
+							<Search
+								aria-hidden="true"
+								className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400"
+								size={18}
+							/>
+							<input
+								id={searchId}
+								type="text"
+								placeholder="Search tags, friendly title, URLs, or summarized context..."
+								value={search}
+								onChange={(e) => setSearch(e.target.value)}
+								className="w-full pl-11 pr-4 py-2.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-blue-500 dark:text-white text-sm"
+							/>
+						</>
+					)}
+				</FormField>
+
+				<FormField
+					label="Filter bookmarks by folder"
+					srOnly
+					className="w-full sm:w-56"
+				>
+					{(folderFilterId) => (
+						<select
+							id={folderFilterId}
+							value={selectedFolderFilter}
+							onChange={(e) => setSelectedFolderFilter(e.target.value)}
+							className="w-full bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-2.5 dark:text-white text-sm focus:ring-2 focus:ring-blue-500"
+						>
+							<option value="all">📁 All Folders</option>
+							<option value="uncategorized">📂 Uncategorized</option>
+							<option divider="true" disabled>
+								──────────
+							</option>
+							{folders.map((f) => (
+								<option key={f.id} value={f.id}>
+									{f.name}
+								</option>
+							))}
+						</select>
+					)}
+				</FormField>
 			</div>
 
 			{/* CARDS LISTING GRID */}
@@ -731,8 +752,8 @@ export function BookmarksView() {
 													>
 														#{tag}
 													</button>
-													<button
-														type="button"
+													<IconButton
+														ariaLabel={`Remove tag #${tag} from ${bm.title}`}
 														onClick={(e) => {
 															e.stopPropagation();
 															const newTags = bm.tags.filter((t) => t !== tag);
@@ -742,7 +763,7 @@ export function BookmarksView() {
 														title={`Remove tag #${tag}`}
 													>
 														×
-													</button>
+													</IconButton>
 												</span>
 											))}
 
@@ -764,32 +785,42 @@ export function BookmarksView() {
 													}}
 													className="inline-flex items-center"
 												>
-													<input
-														type="text"
-														placeholder="Add tag..."
-														value={tagInputValue}
-														onChange={(e) => setTagInputValue(e.target.value)}
-														onKeyDown={(e) => {
-															if (e.key === "Escape") {
-																setEditingTagsId(null);
-																setTagInputValue("");
-															}
-														}}
-														onBlur={() => {
-															const normalized = tagInputValue
-																.trim()
-																.toLowerCase()
-																.replace(/\s+/g, "-");
-															if (normalized && !bm.tags.includes(normalized)) {
-																updateBookmark(bm.id, {
-																	tags: [...bm.tags, normalized],
-																});
-															}
-															setEditingTagsId(null);
-															setTagInputValue("");
-														}}
-														className="text-[10px] px-2 py-0.5 rounded-md border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-800 dark:text-white outline-none w-20 focus:ring-1 focus:ring-blue-500"
-													/>
+													<FormField label={`Add tag for ${bm.title}`} srOnly>
+														{(tagInputId) => (
+															<input
+																id={tagInputId}
+																type="text"
+																placeholder="Add tag..."
+																value={tagInputValue}
+																onChange={(e) =>
+																	setTagInputValue(e.target.value)
+																}
+																onKeyDown={(e) => {
+																	if (e.key === "Escape") {
+																		setEditingTagsId(null);
+																		setTagInputValue("");
+																	}
+																}}
+																onBlur={() => {
+																	const normalized = tagInputValue
+																		.trim()
+																		.toLowerCase()
+																		.replace(/\s+/g, "-");
+																	if (
+																		normalized &&
+																		!bm.tags.includes(normalized)
+																	) {
+																		updateBookmark(bm.id, {
+																			tags: [...bm.tags, normalized],
+																		});
+																	}
+																	setEditingTagsId(null);
+																	setTagInputValue("");
+																}}
+																className="text-[10px] px-2 py-0.5 rounded-md border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-800 dark:text-white outline-none w-20 focus:ring-1 focus:ring-blue-500"
+															/>
+														)}
+													</FormField>
 												</form>
 											) : (
 												<button
@@ -823,8 +854,13 @@ export function BookmarksView() {
 
 									{/* ACTION CONTROLS */}
 									<div className="flex flex-col sm:flex-row gap-2 self-start flex-shrink-0">
-										<button
-											type="button"
+										<IconButton
+											ariaLabel={
+												bm.manuallyAssigned
+													? `Unlock ${bm.title} for AI auto-sort`
+													: `Lock ${bm.title} from AI auto-sort`
+											}
+											ariaPressed={Boolean(bm.manuallyAssigned)}
 											onClick={() =>
 												updateBookmark(bm.id, {
 													manuallyAssigned: !bm.manuallyAssigned,
@@ -846,7 +882,7 @@ export function BookmarksView() {
 											) : (
 												<Unlock size={14} />
 											)}
-										</button>
+										</IconButton>
 										<button
 											type="button"
 											onClick={() => handleAISummarize(bm)}
@@ -978,34 +1014,39 @@ export function BookmarksView() {
 					</div>
 
 					<div className="flex items-center gap-1.5">
-						<span>Show</span>
-						<select
-							value={itemsPerPage}
-							onChange={(e) => {
-								setItemsPerPage(Number(e.target.value));
-								setCurrentPage(1);
-							}}
-							className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-white rounded-lg px-2.5 py-1.5 outline-none text-xs cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
-						>
-							<option value={25}>25 per page</option>
-							<option value={50}>50 per page</option>
-							<option value={100}>100 per page</option>
-							<option value={200}>200 per page</option>
-						</select>
+						<span aria-hidden="true">Show</span>
+						<FormField label="Bookmarks per page" srOnly>
+							{(pageSizeId) => (
+								<select
+									id={pageSizeId}
+									value={itemsPerPage}
+									onChange={(e) => {
+										setItemsPerPage(Number(e.target.value));
+										setCurrentPage(1);
+									}}
+									className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-white rounded-lg px-2.5 py-1.5 outline-none text-xs cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+								>
+									<option value={25}>25 per page</option>
+									<option value={50}>50 per page</option>
+									<option value={100}>100 per page</option>
+									<option value={200}>200 per page</option>
+								</select>
+							)}
+						</FormField>
 					</div>
 				</div>
 			)}
 
 			{/* FLOATING SCROLL TO TOP BUTTON */}
 			{showScrollTop && (
-				<button
-					type="button"
+				<IconButton
+					ariaLabel="Scroll to top"
 					onClick={() => topRef.current?.scrollIntoView({ behavior: "smooth" })}
 					className="fixed bottom-8 right-8 z-[99] w-12 h-12 rounded-full bg-white/90 dark:bg-gray-900/90 backdrop-blur-md border border-gray-200 dark:border-gray-800 shadow-xl text-blue-600 dark:text-blue-400 flex items-center justify-center hover:scale-110 active:scale-95 hover:bg-blue-50 dark:hover:bg-blue-950/40 transition-all cursor-pointer animate-fade-in"
 					title="Scroll to top"
 				>
 					<ArrowUp size={20} className="stroke-[2.5]" />
-				</button>
+				</IconButton>
 			)}
 		</div>
 	);

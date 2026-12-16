@@ -38,6 +38,8 @@ import {
 	getSafeHttpUrl,
 	parseDomainName,
 } from "../utils/urlUtils";
+import { FormField } from "./ui/FormField";
+import { IconButton } from "./ui/IconButton";
 
 const CHROME_ROOT_IDS = new Set(["0", "1", "2", "3"]);
 
@@ -625,30 +627,38 @@ export function OrganizeView() {
 				>
 					<div className="flex items-center gap-1.5 min-w-0">
 						{/* Toggle Expand Arrow */}
-						<button
-							type="button"
-							onClick={(e) => {
-								e.stopPropagation();
-								toggleExpand(node.id);
-							}}
-							onKeyDown={(e) => {
-								if (e.key === "Enter" || e.key === " ") {
+						{/* Expand/collapse button */}
+						{hasChildren ? (
+							<IconButton
+								ariaLabel={
+									isExpanded
+										? `Collapse folder ${node.name}`
+										: `Expand folder ${node.name}`
+								}
+								ariaExpanded={isExpanded}
+								onClick={(e) => {
 									e.stopPropagation();
 									toggleExpand(node.id);
-								}
-							}}
-							className="p-0.5 rounded hover:bg-gray-200 dark:hover:bg-gray-700 text-text-muted hover:text-gray-700 dark:hover:text-gray-200 transition-colors border-0 bg-transparent cursor-pointer"
-						>
-							{hasChildren ? (
-								isExpanded ? (
+								}}
+								onKeyDown={(e) => {
+									if (e.key === "Enter" || e.key === " ") {
+										e.stopPropagation();
+										toggleExpand(node.id);
+									}
+								}}
+								className="p-0.5 rounded hover:bg-gray-200 dark:hover:bg-gray-700 text-text-muted hover:text-gray-700 dark:hover:text-gray-200 transition-colors border-0 bg-transparent cursor-pointer"
+							>
+								{isExpanded ? (
 									<ChevronDown size={14} />
 								) : (
 									<ChevronRight size={14} />
-								)
-							) : (
+								)}
+							</IconButton>
+						) : (
+							<span className="p-0.5 shrink-0" aria-hidden="true">
 								<span className="w-3.5 h-3.5 block" />
-							)}
-						</button>
+							</span>
+						)}
 
 						{/* Folder Icon */}
 						<Folder
@@ -664,19 +674,28 @@ export function OrganizeView() {
 
 						{/* Rename input / folder title */}
 						{renamingFolderId === node.id ? (
-							<input
-								type="text"
-								ref={(el) => el?.focus()}
-								value={renamingName}
-								onChange={(e) => setRenamingName(e.target.value)}
-								onBlur={() => handleRenameFolder(node.id)}
-								onKeyDown={(e) => {
-									if (e.key === "Enter") handleRenameFolder(node.id);
-									if (e.key === "Escape") setRenamingFolderId(null);
-								}}
-								onClick={(e) => e.stopPropagation()}
-								className="bg-white dark:bg-gray-800 border border-blue-500 rounded px-1.5 py-0.5 text-xs text-gray-900 dark:text-white font-normal"
-							/>
+							<FormField
+								label={`Rename folder ${node.name}`}
+								srOnly
+								className="flex-1 min-w-0"
+							>
+								{(renameInputId) => (
+									<input
+										id={renameInputId}
+										type="text"
+										ref={(el) => el?.focus()}
+										value={renamingName}
+										onChange={(e) => setRenamingName(e.target.value)}
+										onBlur={() => handleRenameFolder(node.id)}
+										onKeyDown={(e) => {
+											if (e.key === "Enter") handleRenameFolder(node.id);
+											if (e.key === "Escape") setRenamingFolderId(null);
+										}}
+										onClick={(e) => e.stopPropagation()}
+										className="w-full bg-white dark:bg-gray-800 border border-blue-500 rounded px-1.5 py-0.5 text-xs text-gray-900 dark:text-white font-normal"
+									/>
+								)}
+							</FormField>
 						) : (
 							<span className="truncate text-xs flex items-center gap-1">
 								<span className="truncate">{node.name}</span>
@@ -711,46 +730,46 @@ export function OrganizeView() {
 					{renamingFolderId !== node.id && (
 						<div className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5 shrink-0 transition-opacity pl-2">
 							{/* Add child folder */}
-							<button
-								type="button"
+							<IconButton
+								ariaLabel={`Create subfolder under ${node.name}`}
 								onClick={(e) => {
 									e.stopPropagation();
 									setAddingChildToParentId(node.id);
 									setNewFolderName("");
 								}}
-								className="p-0.5 hover:text-blue-600 dark:hover:text-blue-400 rounded transition-colors"
+								className="p-0.5 hover:text-blue-600 dark:hover:text-blue-400 rounded transition-colors cursor-pointer"
 								title="Create subfolder"
 							>
 								<FolderPlus size={12} />
-							</button>
+							</IconButton>
 							{/* Rename */}
 							{!isProtectedFolder(node) && (
-								<button
-									type="button"
+								<IconButton
+									ariaLabel={`Rename folder ${node.name}`}
 									onClick={(e) => {
 										e.stopPropagation();
 										setRenamingFolderId(node.id);
 										setRenamingName(node.name);
 									}}
-									className="p-0.5 hover:text-amber-600 dark:hover:text-amber-400 rounded transition-colors"
+									className="p-0.5 hover:text-amber-600 dark:hover:text-amber-400 rounded transition-colors cursor-pointer"
 									title="Rename folder"
 								>
 									<Edit3 size={12} />
-								</button>
+								</IconButton>
 							)}
 							{/* Delete */}
 							{!isProtectedFolder(node) && !isMonitored && (
-								<button
-									type="button"
+								<IconButton
+									ariaLabel={`Delete folder ${node.name}`}
 									onClick={(e) => {
 										e.stopPropagation();
 										handleDeleteFolderConfirm(node.id, node.name);
 									}}
-									className="p-0.5 hover:text-red-500 rounded transition-colors"
+									className="p-0.5 hover:text-red-500 rounded transition-colors cursor-pointer"
 									title="Delete folder"
 								>
 									<Trash2 size={12} />
-								</button>
+								</IconButton>
 							)}
 						</div>
 					)}
@@ -763,32 +782,41 @@ export function OrganizeView() {
 						className="py-1 pr-2"
 					>
 						<div className="flex items-center gap-1">
-							<input
-								type="text"
-								ref={(el) => el?.focus()}
-								placeholder="New subfolder..."
-								value={newFolderName}
-								onChange={(e) => setNewFolderName(e.target.value)}
-								onKeyDown={(e) => {
-									if (e.key === "Enter") handleCreateFolder(node.id);
-									if (e.key === "Escape") setAddingChildToParentId(null);
-								}}
-								className="flex-1 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded px-1.5 py-0.5 text-xs text-gray-900 dark:text-white"
-							/>
-							<button
-								type="button"
+							<FormField
+								label={`New subfolder name under ${node.name}`}
+								srOnly
+								className="flex-1 min-w-0"
+							>
+								{(subfolderInputId) => (
+									<input
+										id={subfolderInputId}
+										type="text"
+										ref={(el) => el?.focus()}
+										placeholder="New subfolder..."
+										value={newFolderName}
+										onChange={(e) => setNewFolderName(e.target.value)}
+										onKeyDown={(e) => {
+											if (e.key === "Enter") handleCreateFolder(node.id);
+											if (e.key === "Escape") setAddingChildToParentId(null);
+										}}
+										className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded px-1.5 py-0.5 text-xs text-gray-900 dark:text-white"
+									/>
+								)}
+							</FormField>
+							<IconButton
+								ariaLabel={`Confirm creating subfolder under ${node.name}`}
 								onClick={() => handleCreateFolder(node.id)}
-								className="p-0.5 bg-blue-600 text-white rounded"
+								className="p-0.5 bg-blue-600 text-white rounded cursor-pointer"
 							>
 								<Check size={11} />
-							</button>
-							<button
-								type="button"
+							</IconButton>
+							<IconButton
+								ariaLabel="Cancel creating subfolder"
 								onClick={() => setAddingChildToParentId(null)}
-								className="p-0.5 bg-gray-200 dark:bg-gray-700 text-gray-500 rounded"
+								className="p-0.5 bg-gray-200 dark:bg-gray-700 text-gray-500 rounded cursor-pointer"
 							>
 								<X size={11} />
-							</button>
+							</IconButton>
 						</div>
 					</div>
 				)}
@@ -832,32 +860,41 @@ export function OrganizeView() {
 				{addingChildToParentId === "root" && (
 					<div className="p-2 border border-blue-200 dark:border-blue-900/40 rounded-xl bg-blue-50/10 mb-3 animate-fade-in shrink-0">
 						<div className="flex items-center gap-1">
-							<input
-								type="text"
-								ref={(el) => el?.focus()}
-								placeholder="New root folder..."
-								value={newFolderName}
-								onChange={(e) => setNewFolderName(e.target.value)}
-								onKeyDown={(e) => {
-									if (e.key === "Enter") handleCreateFolder(null);
-									if (e.key === "Escape") setAddingChildToParentId(null);
-								}}
-								className="flex-1 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded px-2 py-1 text-xs text-gray-900 dark:text-white"
-							/>
-							<button
-								type="button"
+							<FormField
+								label="New root folder name"
+								srOnly
+								className="flex-1 min-w-0"
+							>
+								{(rootFolderInputId) => (
+									<input
+										id={rootFolderInputId}
+										type="text"
+										ref={(el) => el?.focus()}
+										placeholder="New root folder..."
+										value={newFolderName}
+										onChange={(e) => setNewFolderName(e.target.value)}
+										onKeyDown={(e) => {
+											if (e.key === "Enter") handleCreateFolder(null);
+											if (e.key === "Escape") setAddingChildToParentId(null);
+										}}
+										className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded px-2 py-1 text-xs text-gray-900 dark:text-white"
+									/>
+								)}
+							</FormField>
+							<IconButton
+								ariaLabel="Confirm creating root folder"
 								onClick={() => handleCreateFolder(null)}
-								className="p-1 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+								className="p-1 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors cursor-pointer"
 							>
 								<Check size={12} />
-							</button>
-							<button
-								type="button"
+							</IconButton>
+							<IconButton
+								ariaLabel="Cancel creating root folder"
 								onClick={() => setAddingChildToParentId(null)}
-								className="p-1 bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-200 hover:bg-gray-300 dark:hover:bg-gray-600 rounded-lg transition-colors"
+								className="p-1 bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-200 hover:bg-gray-300 dark:hover:bg-gray-600 rounded-lg transition-colors cursor-pointer"
 							>
 								<X size={12} />
-							</button>
+							</IconButton>
 						</div>
 					</div>
 				)}
@@ -1030,48 +1067,78 @@ export function OrganizeView() {
 					{/* SEARCH, SORT, AND BULK SELECTION CONTROLS */}
 					<div className="flex flex-col sm:flex-row gap-3 items-center">
 						{/* Search Input */}
-						<div className="relative flex-1 w-full">
-							<Search
-								className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
-								size={15}
-							/>
-							<input
-								type="text"
-								placeholder="Search visible bookmarks..."
-								value={search}
-								onChange={(e) => setSearch(e.target.value)}
-								className="w-full pl-9 pr-3 py-1.5 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 text-xs outline-none focus:ring-2 focus:ring-blue-500 transition-colors"
-							/>
-						</div>
+						<FormField
+							label="Search visible bookmarks"
+							srOnly
+							className="relative flex-1 w-full"
+						>
+							{(searchId) => (
+								<>
+									<Search
+										aria-hidden="true"
+										className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
+										size={15}
+									/>
+									<input
+										id={searchId}
+										type="text"
+										placeholder="Search visible bookmarks..."
+										value={search}
+										onChange={(e) => setSearch(e.target.value)}
+										className="w-full pl-9 pr-3 py-1.5 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 text-xs outline-none focus:ring-2 focus:ring-blue-500 transition-colors"
+									/>
+								</>
+							)}
+						</FormField>
 
 						{/* Lock State Filter */}
-						<select
-							value={filterLock}
-							onChange={(e) =>
-								setFilterLock(e.target.value as "all" | "locked" | "unlocked")
-							}
-							className="w-full sm:w-36 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-2.5 py-1.5 text-gray-700 dark:text-white text-xs outline-none cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+						<FormField
+							label="Filter bookmarks by lock state"
+							srOnly
+							className="w-full sm:w-36"
 						>
-							<option value="all">🔒 All Lock States</option>
-							<option value="locked">🔒 Locked Only</option>
-							<option value="unlocked">🔓 Unlocked Only</option>
-						</select>
+							{(lockFilterId) => (
+								<select
+									id={lockFilterId}
+									value={filterLock}
+									onChange={(e) =>
+										setFilterLock(
+											e.target.value as "all" | "locked" | "unlocked",
+										)
+									}
+									className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-2.5 py-1.5 text-gray-700 dark:text-white text-xs outline-none cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+								>
+									<option value="all">🔒 All Lock States</option>
+									<option value="locked">🔒 Locked Only</option>
+									<option value="unlocked">🔓 Unlocked Only</option>
+								</select>
+							)}
+						</FormField>
 
 						{/* Sort order Dropdown */}
-						<select
-							value={sortField}
-							onChange={(e) =>
-								setSortField(
-									e.target.value as "date" | "title" | "folder" | "domain",
-								)
-							}
-							className="w-full sm:w-36 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-2.5 py-1.5 text-gray-700 dark:text-white text-xs outline-none cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+						<FormField
+							label="Sort bookmarks by"
+							srOnly
+							className="w-full sm:w-36"
 						>
-							<option value="date">📅 Sort: Date Added</option>
-							<option value="title">🔤 Sort: Title</option>
-							<option value="folder">📁 Sort: Folder</option>
-							<option value="domain">🌐 Sort: Domain</option>
-						</select>
+							{(sortFieldId) => (
+								<select
+									id={sortFieldId}
+									value={sortField}
+									onChange={(e) =>
+										setSortField(
+											e.target.value as "date" | "title" | "folder" | "domain",
+										)
+									}
+									className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-2.5 py-1.5 text-gray-700 dark:text-white text-xs outline-none cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+								>
+									<option value="date">📅 Sort: Date Added</option>
+									<option value="title">🔤 Sort: Title</option>
+									<option value="folder">📁 Sort: Folder</option>
+									<option value="domain">🌐 Sort: Domain</option>
+								</select>
+							)}
+						</FormField>
 					</div>
 				</div>
 
@@ -1136,20 +1203,32 @@ export function OrganizeView() {
 											onKeyDown={() => setShowBulkMoveMenu(false)}
 										/>
 										<div className="absolute right-0 top-full mt-2 w-80 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-xl shadow-2xl p-3 z-50 max-h-96 overflow-hidden flex flex-col font-sans animate-scale-up">
-											<div className="relative shrink-0 mb-2">
-												<Search
-													className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400"
-													size={14}
-												/>
-												<input
-													type="text"
-													placeholder="Search folders..."
-													value={bulkMoveSearch}
-													onChange={(e) => setBulkMoveSearch(e.target.value)}
-													className="w-full pl-8 pr-2.5 py-2 bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg text-xs text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 outline-none focus:ring-1 focus:ring-blue-500 transition-colors"
-													onClick={(e) => e.stopPropagation()}
-												/>
-											</div>
+											<FormField
+												label="Search destination folders"
+												srOnly
+												className="relative shrink-0 mb-2"
+											>
+												{(bulkSearchId) => (
+													<>
+														<Search
+															aria-hidden="true"
+															className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400"
+															size={14}
+														/>
+														<input
+															id={bulkSearchId}
+															type="text"
+															placeholder="Search folders..."
+															value={bulkMoveSearch}
+															onChange={(e) =>
+																setBulkMoveSearch(e.target.value)
+															}
+															className="w-full pl-8 pr-2.5 py-2 bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg text-xs text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 outline-none focus:ring-1 focus:ring-blue-500 transition-colors"
+															onClick={(e) => e.stopPropagation()}
+														/>
+													</>
+												)}
+											</FormField>
 											<div className="flex-1 overflow-y-auto space-y-0.5 pr-0.5 scrollbar-thin">
 												<button
 													type="button"
@@ -1238,18 +1317,38 @@ export function OrganizeView() {
 						<thead className="bg-gray-50 dark:bg-gray-900 border-b border-gray-100 dark:border-gray-800 text-gray-500 dark:text-gray-400 uppercase tracking-wider sticky top-0 z-10">
 							<tr>
 								<th className="p-3 w-[45px] text-center">
-									<button
-										type="button"
-										onClick={toggleSelectAll}
-										className="p-1 text-text-muted hover:text-gray-700 dark:hover:text-gray-200"
-									>
-										{selectedBookmarkIds.size === displayedBookmarks.length &&
-										displayedBookmarks.length > 0 ? (
-											<CheckSquare size={15} className="text-blue-500" />
-										) : (
-											<Square size={15} />
-										)}
-									</button>
+									{(() => {
+										const allSelected =
+											displayedBookmarks.length > 0 &&
+											selectedBookmarkIds.size === displayedBookmarks.length;
+										const someSelected =
+											selectedBookmarkIds.size > 0 && !allSelected;
+										let selectAllChecked: boolean | "mixed" = false;
+										if (allSelected) {
+											selectAllChecked = true;
+										} else if (someSelected) {
+											selectAllChecked = "mixed";
+										}
+										return (
+											<IconButton
+												role="checkbox"
+												ariaChecked={selectAllChecked}
+												ariaLabel={
+													allSelected
+														? "Deselect all visible bookmarks"
+														: "Select all visible bookmarks"
+												}
+												onClick={toggleSelectAll}
+												className="p-1 text-text-muted hover:text-gray-700 dark:hover:text-gray-200 cursor-pointer"
+											>
+												{allSelected ? (
+													<CheckSquare size={15} className="text-blue-500" />
+												) : (
+													<Square size={15} />
+												)}
+											</IconButton>
+										);
+									})()}
 								</th>
 								<th className="p-3 w-[60px] text-center">Favicon</th>
 								<th className="p-3">Title & Website Reference</th>
@@ -1314,8 +1413,14 @@ export function OrganizeView() {
 										>
 											{/* Bulk selection checkbox */}
 											<td className="p-3">
-												<button
-													type="button"
+												<IconButton
+													role="checkbox"
+													ariaChecked={isChecked}
+													ariaLabel={
+														isChecked
+															? `Deselect bookmark ${bm.title}`
+															: `Select bookmark ${bm.title}`
+													}
 													onClick={() => toggleSelect(bm.id)}
 													className="p-1 text-text-muted hover:text-gray-700 dark:hover:text-gray-200 shrink-0 cursor-pointer"
 												>
@@ -1324,7 +1429,7 @@ export function OrganizeView() {
 													) : (
 														<Square size={14} />
 													)}
-												</button>
+												</IconButton>
 											</td>
 
 											{/* Favicon */}
@@ -1385,32 +1490,44 @@ export function OrganizeView() {
 
 											{/* Folder selection dropdown */}
 											<td className="p-3">
-												<select
-													value={bm.folderId || "none"}
-													onChange={(e) => {
-														const val = e.target.value;
-														const folderId = val === "none" ? null : val;
-														updateBookmark(bm.id, {
-															folderId,
-															manuallyAssigned: true, // Manual changes trigger lock
-														});
-													}}
-													className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg px-2 py-1 text-xs text-gray-700 dark:text-white outline-none focus:ring-1 focus:ring-blue-500 font-medium cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
-												>
-													<option value="none">🌐 Root / Uncategorized</option>
-													{folders.map((f) => (
-														<option key={f.id} value={f.id}>
-															📁 {f.name}
-														</option>
-													))}
-												</select>
+												<FormField label={`Folder for ${bm.title}`} srOnly>
+													{(rowFolderId) => (
+														<select
+															id={rowFolderId}
+															value={bm.folderId || "none"}
+															onChange={(e) => {
+																const val = e.target.value;
+																const folderId = val === "none" ? null : val;
+																updateBookmark(bm.id, {
+																	folderId,
+																	manuallyAssigned: true, // Manual changes trigger lock
+																});
+															}}
+															className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg px-2 py-1 text-xs text-gray-700 dark:text-white outline-none focus:ring-1 focus:ring-blue-500 font-medium cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+														>
+															<option value="none">
+																🌐 Root / Uncategorized
+															</option>
+															{folders.map((f) => (
+																<option key={f.id} value={f.id}>
+																	📁 {f.name}
+																</option>
+															))}
+														</select>
+													)}
+												</FormField>
 											</td>
 
 											{/* Actions (Lock & Delete) */}
 											<td className="p-3 text-center">
 												<div className="flex items-center justify-center gap-1.5">
-													<button
-														type="button"
+													<IconButton
+														ariaLabel={
+															bm.manuallyAssigned
+																? `Unlock ${bm.title} for AI auto-sort`
+																: `Lock ${bm.title} from AI auto-sort`
+														}
+														ariaPressed={Boolean(bm.manuallyAssigned)}
 														onClick={() =>
 															updateBookmark(bm.id, {
 																manuallyAssigned: !bm.manuallyAssigned,
@@ -1432,10 +1549,10 @@ export function OrganizeView() {
 														) : (
 															<Unlock size={12} />
 														)}
-													</button>
+													</IconButton>
 
-													<button
-														type="button"
+													<IconButton
+														ariaLabel={`Delete bookmark ${bm.title}`}
 														onClick={() => {
 															if (
 																window.confirm(
@@ -1449,7 +1566,7 @@ export function OrganizeView() {
 														title="Delete bookmark"
 													>
 														<Trash2 size={12} />
-													</button>
+													</IconButton>
 												</div>
 											</td>
 										</tr>
@@ -1531,20 +1648,25 @@ export function OrganizeView() {
 						</div>
 
 						<div className="flex items-center gap-1.5">
-							<span>Show</span>
-							<select
-								value={itemsPerPage}
-								onChange={(e) => {
-									setItemsPerPage(Number(e.target.value));
-									setCurrentPage(1);
-								}}
-								className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-white rounded-lg px-2.5 py-1.5 outline-none text-xs cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
-							>
-								<option value={25}>25 per page</option>
-								<option value={50}>50 per page</option>
-								<option value={100}>100 per page</option>
-								<option value={200}>200 per page</option>
-							</select>
+							<span aria-hidden="true">Show</span>
+							<FormField label="Bookmarks per page" srOnly>
+								{(pageSizeId) => (
+									<select
+										id={pageSizeId}
+										value={itemsPerPage}
+										onChange={(e) => {
+											setItemsPerPage(Number(e.target.value));
+											setCurrentPage(1);
+										}}
+										className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-white rounded-lg px-2.5 py-1.5 outline-none text-xs cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+									>
+										<option value={25}>25 per page</option>
+										<option value={50}>50 per page</option>
+										<option value={100}>100 per page</option>
+										<option value={200}>200 per page</option>
+									</select>
+								)}
+							</FormField>
 						</div>
 					</div>
 				)}
