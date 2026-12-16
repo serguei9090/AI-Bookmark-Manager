@@ -349,7 +349,7 @@ export function CategoriesView() {
 							<button
 								type="button"
 								onClick={() => setEditingId(null)}
-								className="text-xs text-gray-400 font-semibold px-2 py-1 hover:text-gray-650"
+								className="text-xs text-text-muted font-semibold px-2 py-1 hover:text-gray-700 dark:hover:text-gray-200"
 							>
 								Cancel
 							</button>
@@ -365,7 +365,7 @@ export function CategoriesView() {
 				) : (
 					<div
 						style={{ marginLeft: `${depth > 0 ? 12 : 0}px` }}
-						className={`flex items-start justify-between group py-2 px-3 border border-gray-100 dark:border-gray-700/50 rounded-xl hover:border-gray-200 dark:hover:border-gray-700 hover:bg-gray-50/50 dark:hover:bg-gray-850/10 transition-all ${
+						className={`flex items-start justify-between group py-2 px-3 border border-gray-100 dark:border-gray-700/50 rounded-xl hover:border-gray-200 dark:hover:border-gray-700 hover:bg-gray-50/50 dark:hover:bg-gray-800/40 transition-all ${
 							depth === 0
 								? "bg-white dark:bg-gray-800"
 								: "bg-gray-50/30 dark:bg-gray-900/10"
@@ -381,7 +381,7 @@ export function CategoriesView() {
 							<div className="space-y-0.5 min-w-0">
 								<div className="flex items-center gap-1.5 flex-wrap">
 									<span
-										className={`font-semibold text-gray-805 dark:text-gray-200 ${depth === 0 ? "font-bold text-base text-gray-900 dark:text-white" : "text-xs"}`}
+										className={`font-semibold text-gray-800 dark:text-gray-200 ${depth === 0 ? "font-bold text-base text-gray-900 dark:text-white" : "text-xs"}`}
 									>
 										{node.name}
 									</span>
@@ -399,7 +399,7 @@ export function CategoriesView() {
 									</span>
 								</div>
 								{node.promptContext && (
-									<p className="text-[11px] text-gray-550 dark:text-gray-400 font-sans max-w-lg leading-relaxed pl-1">
+									<p className="text-[11px] text-text-muted font-sans max-w-lg leading-relaxed pl-1">
 										Context: {node.promptContext}
 									</p>
 								)}
@@ -414,7 +414,7 @@ export function CategoriesView() {
 									setInlineFolderName("");
 									setInlinePromptContext("");
 								}}
-								className="p-1 hover:bg-gray-100 dark:hover:bg-gray-750 rounded text-gray-400 hover:text-emerald-500 cursor-pointer"
+								className="p-1 hover:bg-gray-100 dark:hover:bg-gray-700 rounded text-text-muted hover:text-emerald-600 dark:hover:text-emerald-400 cursor-pointer"
 								title="Add subcategory"
 							>
 								<Plus size={13} />
@@ -422,14 +422,14 @@ export function CategoriesView() {
 							<button
 								type="button"
 								onClick={() => startEdit(node)}
-								className="p-1 hover:bg-gray-100 dark:hover:bg-gray-750 rounded text-gray-400 hover:text-blue-500 cursor-pointer"
+								className="p-1 hover:bg-gray-100 dark:hover:bg-gray-700 rounded text-text-muted hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer"
 							>
 								<Edit2 size={13} />
 							</button>
 							<button
 								type="button"
 								onClick={() => handleDeleteFolder(node.id, node.name)}
-								className="p-1 hover:bg-gray-100 dark:hover:bg-gray-750 rounded text-gray-400 hover:text-red-500 cursor-pointer"
+								className="p-1 hover:bg-gray-100 dark:hover:bg-gray-700 rounded text-text-muted hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
 							>
 								<Trash size={13} />
 							</button>
@@ -447,8 +447,8 @@ export function CategoriesView() {
 							size={12}
 							className="text-gray-400 mt-1 shrink-0"
 						/>
-						<div className="flex-1 bg-gray-50 dark:bg-gray-900/50 p-3 rounded-lg border border-dashed border-gray-200 dark:border-gray-750 max-w-md space-y-2">
-							<span className="text-[10px] font-bold uppercase tracking-wider text-gray-450 block">
+						<div className="flex-1 bg-gray-50 dark:bg-gray-900/50 p-3 rounded-lg border border-dashed border-gray-300 dark:border-gray-700 max-w-md space-y-2">
+							<span className="text-[10px] font-bold uppercase tracking-wider text-text-muted block">
 								New Subcategory under {node.name}
 							</span>
 							<input
@@ -477,7 +477,7 @@ export function CategoriesView() {
 								<button
 									type="button"
 									onClick={() => setAddingUnderFolderId(null)}
-									className="text-[10px] text-gray-450 hover:text-gray-600 font-semibold px-2 py-0.5 rounded hover:bg-gray-100 cursor-pointer"
+									className="text-[10px] text-text-muted hover:text-gray-700 dark:hover:text-gray-200 font-semibold px-2 py-0.5 rounded hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer"
 								>
 									Cancel
 								</button>
@@ -496,7 +496,7 @@ export function CategoriesView() {
 
 				{/* Sub-nodes recursion (deeper nesting support) */}
 				{hasChildren && (
-					<div className="pl-3 border-l border-dashed border-gray-200 dark:border-gray-750 space-y-3 mt-2 ml-4">
+					<div className="pl-3 border-l border-dashed border-gray-300 dark:border-gray-700 space-y-3 mt-2 ml-4">
 						{subs.map((child) => renderCategoryNode(child, depth + 1))}
 					</div>
 				)}
@@ -528,7 +528,7 @@ export function CategoriesView() {
 								reloadAiFoldersFromReal();
 							}
 						}}
-						className="flex-1 sm:flex-initial bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-850 dark:text-white px-4 py-2.5 rounded-xl font-medium transition-all text-sm flex items-center justify-center gap-1.5 border border-gray-250 dark:border-gray-700 cursor-pointer"
+						className="flex-1 sm:flex-initial bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-800 dark:text-white px-4 py-2.5 rounded-xl font-medium transition-all text-sm flex items-center justify-center gap-1.5 border border-border-subtle cursor-pointer"
 					>
 						↺ Reload from Chrome
 					</button>
@@ -556,7 +556,7 @@ export function CategoriesView() {
 			</div>
 
 			{/* WARNING BANNER */}
-			<div className="bg-amber-50/50 dark:bg-amber-900/10 border border-amber-250 dark:border-amber-900/30 rounded-2xl p-4 flex items-start gap-3">
+			<div className="bg-amber-50/50 dark:bg-amber-900/10 border border-amber-300 dark:border-amber-900/30 rounded-2xl p-4 flex items-start gap-3">
 				<HelpCircle
 					className="text-amber-600 dark:text-amber-400 shrink-0 mt-0.5"
 					size={20}
@@ -681,7 +681,7 @@ export function CategoriesView() {
 							<Plus size={14} />
 							<span>Add Root Category</span>
 						</button>
-						<span className="text-[10px] bg-gray-100 dark:bg-gray-900 px-3 py-1 rounded-md text-gray-500 font-mono">
+						<span className="text-[10px] bg-badge-surface px-3 py-1 rounded-md text-badge-fg border border-badge-border font-mono">
 							Count: {aiFolders.length} Nodes
 						</span>
 					</div>
@@ -691,7 +691,7 @@ export function CategoriesView() {
 					{/* Inline root creation */}
 					{addingUnderFolderId === "root" && (
 						<div className="border border-dashed border-blue-200 dark:border-blue-900/40 p-4 rounded-xl bg-blue-50/10 max-w-lg space-y-2.5 animate-fade-in mb-2">
-							<span className="text-[10px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-450 block">
+							<span className="text-[10px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-400 block">
 								Create New Root Category
 							</span>
 							<input
@@ -720,7 +720,7 @@ export function CategoriesView() {
 								<button
 									type="button"
 									onClick={() => setAddingUnderFolderId(null)}
-									className="text-xs text-gray-400 font-semibold px-3 py-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-900 cursor-pointer"
+									className="text-xs text-text-muted font-semibold px-3 py-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-900 cursor-pointer"
 								>
 									Cancel
 								</button>
@@ -736,7 +736,7 @@ export function CategoriesView() {
 						</div>
 					)}
 					{aiFolders.length === 0 && addingUnderFolderId !== "root" ? (
-						<div className="text-center py-20 text-gray-400 italic">
+						<div className="text-center py-20 text-text-muted italic">
 							No categories blueprint defined. Select "AI Propose Layout" or
 							click "Reload from Chrome" to bootstrap!
 						</div>

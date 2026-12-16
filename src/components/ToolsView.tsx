@@ -832,7 +832,7 @@ export function ToolsView() {
 			</div>
 
 			{/* SUB-TABS NAVIGATION */}
-			<div className="flex border-b border-gray-255 dark:border-gray-800 shrink-0">
+			<div className="flex border-b border-gray-200 dark:border-gray-800 shrink-0">
 				<button
 					type="button"
 					onClick={() => setActiveSubTab("duplicates")}
@@ -845,7 +845,7 @@ export function ToolsView() {
 					<CopyX size={16} />
 					Duplicate Finder
 					{totalDuplicateCount > 0 && (
-						<span className="bg-red-100 text-red-700 dark:bg-red-955/60 dark:text-red-400 px-1.5 py-0.5 rounded-full text-[10px] font-bold">
+						<span className="bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-400 px-1.5 py-0.5 rounded-full text-[10px] font-bold">
 							{totalDuplicateCount}
 						</span>
 					)}
@@ -894,7 +894,7 @@ export function ToolsView() {
 
 						{/* WARNING INFO */}
 						{duplicateGroups.length > 0 && (
-							<div className="bg-amber-50/50 dark:bg-amber-900/10 border border-amber-250 dark:border-amber-900/30 rounded-2xl p-4 flex gap-3 text-amber-800 dark:text-amber-300 shrink-0">
+							<div className="bg-amber-50/50 dark:bg-amber-900/10 border border-amber-300 dark:border-amber-900/30 rounded-2xl p-4 flex gap-3 text-amber-800 dark:text-amber-300 shrink-0">
 								<AlertTriangle
 									className="flex-shrink-0 mt-0.5 text-amber-600"
 									size={18}
@@ -916,7 +916,7 @@ export function ToolsView() {
 						{/* LIST OF DUPLICATES */}
 						<div className="flex-1 overflow-y-auto space-y-6 pb-12 pr-1">
 							{duplicateGroups.length === 0 ? (
-								<div className="flex flex-col items-center justify-center py-20 bg-gray-50/30 dark:bg-gray-900/10 rounded-2xl border border-dashed border-gray-250 dark:border-gray-800">
+								<div className="flex flex-col items-center justify-center py-20 bg-gray-50/30 dark:bg-gray-900/10 rounded-2xl border border-dashed border-gray-200 dark:border-gray-800">
 									<ShieldCheck className="text-emerald-500 mb-3" size={48} />
 									<h4 className="font-bold text-gray-800 dark:text-gray-100 text-base">
 										Perfect Database Integrity!
@@ -929,13 +929,13 @@ export function ToolsView() {
 								duplicateGroups.map((group) => (
 									<div
 										key={group.url}
-										className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-250 dark:border-gray-700 overflow-hidden shadow-sm"
+										className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-700 overflow-hidden shadow-sm"
 									>
-										<div className="bg-gray-50 dark:bg-gray-900 px-5 py-3 border-b border-gray-250 dark:border-gray-800">
-											<span className="font-semibold text-[10px] text-gray-450 dark:text-gray-500 uppercase tracking-wider block">
+										<div className="bg-gray-50 dark:bg-gray-900 px-5 py-3 border-b border-gray-200 dark:border-gray-800">
+											<span className="font-semibold text-[10px] text-text-muted dark:text-gray-500 uppercase tracking-wider block">
 												Duplicate URL Group
 											</span>
-											<span className="font-mono text-xs text-blue-650 dark:text-blue-400 break-all mt-1 block font-semibold">
+											<span className="font-mono text-xs text-blue-700 dark:text-blue-400 break-all mt-1 block font-semibold">
 												{group.url}
 											</span>
 										</div>
@@ -951,11 +951,11 @@ export function ToolsView() {
 														<div className="flex-1 min-w-0">
 															<div className="flex items-center gap-2 flex-wrap mb-1">
 																{isOriginal ? (
-																	<span className="bg-emerald-50 text-emerald-700 dark:bg-emerald-955/40 dark:text-emerald-450 text-[9px] px-2.5 py-0.5 rounded-full uppercase font-bold tracking-wider flex items-center gap-1 border border-emerald-100 dark:border-emerald-900/30">
+																	<span className="bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 text-[9px] px-2.5 py-0.5 rounded-full uppercase font-bold tracking-wider flex items-center gap-1 border border-emerald-100 dark:border-emerald-900/30">
 																		<Check size={10} /> Retain Original
 																	</span>
 																) : (
-																	<span className="bg-red-50 text-red-700 dark:bg-red-955/40 dark:text-red-400 text-[9px] px-2.5 py-0.5 rounded-full uppercase font-bold tracking-wider border border-red-100 dark:border-red-900/30">
+																	<span className="bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-400 text-[9px] px-2.5 py-0.5 rounded-full uppercase font-bold tracking-wider border border-red-100 dark:border-red-900/30">
 																		Redundant Link
 																	</span>
 																)}
@@ -1006,7 +1006,7 @@ export function ToolsView() {
 								className={`px-4 py-2 text-xs font-bold border-b-2 transition-all flex items-center gap-1.5 cursor-pointer ${
 									healthSubView === "dashboard"
 										? "border-blue-500 text-blue-600 dark:text-blue-400 font-bold"
-										: "border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-250"
+										: "border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
 								}`}
 							>
 								<HeartCrack size={14} />
@@ -1018,7 +1018,7 @@ export function ToolsView() {
 								className={`px-4 py-2 text-xs font-bold border-b-2 transition-all flex items-center gap-1.5 cursor-pointer ${
 									healthSubView === "history"
 										? "border-blue-500 text-blue-600 dark:text-blue-400 font-bold"
-										: "border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-255"
+										: "border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
 								}`}
 							>
 								<History size={14} />
@@ -1035,7 +1035,7 @@ export function ToolsView() {
 								className={`px-4 py-2 text-xs font-bold border-b-2 transition-all flex items-center gap-1.5 cursor-pointer ${
 									healthSubView === "ignored"
 										? "border-blue-500 text-blue-600 dark:text-blue-400 font-bold"
-										: "border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-255"
+										: "border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
 								}`}
 							>
 								<Ban size={14} />
@@ -1067,7 +1067,7 @@ export function ToolsView() {
 												value={selectedFolderId}
 												onChange={(e) => setSelectedFolderId(e.target.value)}
 												disabled={scanState === "scanning"}
-												className="w-full bg-gray-50 dark:bg-gray-850 border border-gray-250 dark:border-gray-700 rounded-xl px-3 py-2 dark:text-white text-xs outline-none focus:ring-1 focus:ring-blue-500"
+												className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-2 dark:text-white text-xs outline-none focus:ring-1 focus:ring-blue-500"
 											>
 												<option value="all">
 													📁 All Bookmarks ({bookmarks.length})
@@ -1113,7 +1113,7 @@ export function ToolsView() {
 											<button
 												type="button"
 												onClick={cancelLinkScan}
-												className="bg-red-650 hover:bg-red-700 text-white font-semibold text-xs px-5 py-2.5 rounded-xl transition-all shadow flex items-center gap-1.5 cursor-pointer"
+												className="bg-danger hover:bg-danger-hover text-danger-fg font-semibold text-xs px-5 py-2.5 rounded-xl transition-all shadow flex items-center gap-1.5 cursor-pointer"
 											>
 												<Loader2 size={13} className="animate-spin" />
 												Stop Audit
@@ -1151,31 +1151,31 @@ export function ToolsView() {
 											<span className="text-[10px] uppercase font-bold tracking-wider text-emerald-600 dark:text-emerald-400 block">
 												Alive Links
 											</span>
-											<span className="text-2xl font-black text-emerald-700 dark:text-emerald-350">
+											<span className="text-2xl font-black text-emerald-700 dark:text-emerald-300">
 												{scanSummary.alive}
 											</span>
 										</div>
-										<div className="bg-red-50/50 dark:bg-red-955/20 border border-red-100 dark:border-red-900/30 p-4 rounded-xl text-center shadow-sm">
-											<span className="text-[10px] uppercase font-bold tracking-wider text-red-650 dark:text-red-400 block">
+										<div className="bg-red-50/50 dark:bg-red-950/20 border border-red-100 dark:border-red-900/30 p-4 rounded-xl text-center shadow-sm">
+											<span className="text-[10px] uppercase font-bold tracking-wider text-red-700 dark:text-red-400 block">
 												Offline / Dead
 											</span>
-											<span className="text-2xl font-black text-red-700 dark:text-red-350">
+											<span className="text-2xl font-black text-red-700 dark:text-red-300">
 												{scanSummary.dead}
 											</span>
 										</div>
-										<div className="bg-amber-50/50 dark:bg-amber-955/20 border border-amber-100 dark:border-amber-900/30 p-4 rounded-xl text-center shadow-sm">
-											<span className="text-[10px] uppercase font-bold tracking-wider text-amber-600 dark:text-amber-450 block">
+										<div className="bg-amber-50/50 dark:bg-amber-950/20 border border-amber-100 dark:border-amber-900/30 p-4 rounded-xl text-center shadow-sm">
+											<span className="text-[10px] uppercase font-bold tracking-wider text-amber-600 dark:text-amber-300 block">
 												Unhealthy (HTTP Error)
 											</span>
-											<span className="text-2xl font-black text-amber-700 dark:text-amber-350">
+											<span className="text-2xl font-black text-amber-700 dark:text-amber-300">
 												{scanSummary.unhealthy}
 											</span>
 										</div>
 										<div className="bg-gray-50 dark:bg-gray-900/60 border border-gray-200 dark:border-gray-800 p-4 rounded-xl text-center shadow-sm">
-											<span className="text-[10px] uppercase font-bold tracking-wider text-gray-550 dark:text-gray-400 block">
+											<span className="text-[10px] uppercase font-bold tracking-wider text-text-muted dark:text-gray-400 block">
 												Ignored Links
 											</span>
-											<span className="text-2xl font-black text-gray-650 dark:text-gray-300">
+											<span className="text-2xl font-black text-gray-700 dark:text-gray-300">
 												{scanSummary.ignored}
 											</span>
 										</div>
@@ -1206,7 +1206,7 @@ export function ToolsView() {
 								{/* MAIN SCAN RESULTS OR BLANK SLATE */}
 								<div className="flex-1 flex flex-col overflow-hidden min-h-[300px]">
 									{scanState === "idle" ? (
-										<div className="flex-1 flex flex-col items-center justify-center py-20 bg-gray-50/30 dark:bg-gray-900/10 rounded-2xl border border-dashed border-gray-250 dark:border-gray-800">
+										<div className="flex-1 flex flex-col items-center justify-center py-20 bg-gray-50/30 dark:bg-gray-900/10 rounded-2xl border border-dashed border-gray-200 dark:border-gray-800">
 											<HeartCrack className="text-blue-500 mb-3" size={48} />
 											<h4 className="font-bold text-gray-800 dark:text-gray-100 text-base">
 												Audit Bookmark Link Statuses
@@ -1219,14 +1219,14 @@ export function ToolsView() {
 									) : (
 										<div className="flex-1 flex flex-col overflow-hidden space-y-4">
 											{/* SCAN RESULTS SUB-TABS */}
-											<div className="flex flex-wrap gap-2 border-b border-gray-250 dark:border-gray-800 pb-2 shrink-0">
+											<div className="flex flex-wrap gap-2 border-b border-gray-200 dark:border-gray-800 pb-2 shrink-0">
 												<button
 													type="button"
 													onClick={() => setHealthFilterTab("dead")}
 													className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all border ${
 														healthFilterTab === "dead"
-															? "bg-red-50 text-red-750 dark:bg-red-955/30 dark:text-red-400 border-red-200 dark:border-red-900/40 shadow-sm font-bold"
-															: "bg-white dark:bg-gray-900 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-255 border-gray-200 dark:border-gray-800"
+															? "bg-red-50 text-red-700 dark:bg-red-950/30 dark:text-red-400 border-red-200 dark:border-red-900/40 shadow-sm font-bold"
+															: "bg-white dark:bg-gray-900 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 border-gray-200 dark:border-gray-800"
 													}`}
 												>
 													Offline / Dead ({scanSummary.dead})
@@ -1236,8 +1236,8 @@ export function ToolsView() {
 													onClick={() => setHealthFilterTab("unhealthy")}
 													className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all border ${
 														healthFilterTab === "unhealthy"
-															? "bg-amber-50 text-amber-755 dark:bg-amber-955/30 dark:text-amber-400 border-amber-250 dark:border-amber-900/40 shadow-sm font-bold"
-															: "bg-white dark:bg-gray-900 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-255 border-gray-200 dark:border-gray-800"
+															? "bg-amber-50 text-amber-800 dark:bg-amber-950/30 dark:text-amber-400 border-amber-300 dark:border-amber-900/40 shadow-sm font-bold"
+															: "bg-white dark:bg-gray-900 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 border-gray-200 dark:border-gray-800"
 													}`}
 												>
 													Unhealthy HTTP ({scanSummary.unhealthy})
@@ -1247,8 +1247,8 @@ export function ToolsView() {
 													onClick={() => setHealthFilterTab("ignored")}
 													className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all border ${
 														healthFilterTab === "ignored"
-															? "bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-200 border-gray-305 dark:border-gray-700 shadow-sm font-bold"
-															: "bg-white dark:bg-gray-900 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-255 border-gray-200 dark:border-gray-800"
+															? "bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-200 border-gray-300 dark:border-gray-700 shadow-sm font-bold"
+															: "bg-white dark:bg-gray-900 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 border-gray-200 dark:border-gray-800"
 													}`}
 												>
 													Ignored / Safe ({scanSummary.ignored})
@@ -1267,7 +1267,7 @@ export function ToolsView() {
 														placeholder="Search scan findings..."
 														value={healthSearch}
 														onChange={(e) => setHealthSearch(e.target.value)}
-														className="w-full pl-8 pr-3 py-1.5 bg-gray-50 dark:bg-gray-850 border border-gray-200 dark:border-gray-700 rounded-xl dark:text-white text-xs outline-none focus:ring-1 focus:ring-blue-500"
+														className="w-full pl-8 pr-3 py-1.5 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl dark:text-white text-xs outline-none focus:ring-1 focus:ring-blue-500"
 													/>
 												</div>
 
@@ -1293,7 +1293,7 @@ export function ToolsView() {
 											{/* RESULTS SCROLL AREA */}
 											<div className="flex-1 overflow-y-auto space-y-4 pr-1 pb-12">
 												{filteredHealthList.length === 0 ? (
-													<div className="flex flex-col items-center justify-center py-16 bg-gray-50/20 dark:bg-gray-900/5 rounded-2xl border border-dashed border-gray-250 dark:border-gray-850">
+													<div className="flex flex-col items-center justify-center py-16 bg-gray-50/20 dark:bg-gray-900/5 rounded-2xl border border-dashed border-gray-200 dark:border-gray-800">
 														<ShieldCheck
 															className="text-emerald-500 mb-2"
 															size={40}
@@ -1305,7 +1305,7 @@ export function ToolsView() {
 																	? "No Unhealthy Links Detected"
 																	: "No Ignored Links"}
 														</h5>
-														<p className="text-xs text-gray-550 mt-0.5">
+														<p className="text-xs text-text-muted mt-0.5">
 															{healthFilterTab === "dead"
 																? "All checked sites responded successfully."
 																: healthFilterTab === "unhealthy"
@@ -1325,20 +1325,20 @@ export function ToolsView() {
 															isUrlIgnored(bm.url, ignoredSites);
 
 														let cardStyles =
-															"border-red-100 dark:border-red-955/40";
+															"border-red-100 dark:border-red-900/40";
 														let badgeStyles =
-															"bg-red-50 text-red-755 dark:bg-red-955/50 dark:text-red-400 border-red-150 dark:border-red-900/30";
+															"bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-400 border-red-200 dark:border-red-900/30";
 
 														if (isIgnored) {
 															cardStyles =
 																"border-gray-200 dark:border-gray-800 opacity-75";
 															badgeStyles =
-																"bg-gray-50 text-gray-655 dark:bg-gray-800 dark:text-gray-400 border-gray-200 dark:border-gray-700";
+																"bg-gray-50 text-gray-700 dark:bg-gray-800 dark:text-gray-400 border-gray-200 dark:border-gray-700";
 														} else if (!isOffline) {
 															cardStyles =
-																"border-amber-100 dark:border-amber-955/40";
+																"border-amber-100 dark:border-amber-900/40";
 															badgeStyles =
-																"bg-amber-50 text-amber-705 dark:bg-amber-955/50 dark:text-amber-400 border-amber-150 dark:border-amber-900/30";
+																"bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-400 border-amber-200 dark:border-amber-900/30";
 														}
 
 														const safeUrl = getSafeHttpUrl(bm.url);
@@ -1437,7 +1437,7 @@ export function ToolsView() {
 																				href={safeUrl}
 																				target="_blank"
 																				rel="noopener noreferrer"
-																				className="p-1.8 bg-white dark:bg-gray-800 border border-gray-250 dark:border-gray-700 rounded-lg hover:bg-gray-50 hover:text-blue-500 text-gray-500 dark:text-gray-400 cursor-pointer flex items-center justify-center"
+																				className="p-1.8 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg hover:bg-gray-50 hover:text-blue-500 text-gray-500 dark:text-gray-400 cursor-pointer flex items-center justify-center"
 																				title="Open Link Manually"
 																			>
 																				<ExternalLink size={12} />
@@ -1446,7 +1446,7 @@ export function ToolsView() {
 																			<button
 																				type="button"
 																				disabled
-																				className="p-1.8 bg-white dark:bg-gray-800 border border-gray-250 dark:border-gray-700 rounded-lg text-gray-400 dark:text-gray-600 opacity-50 cursor-not-allowed flex items-center justify-center"
+																				className="p-1.8 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-gray-400 dark:text-gray-600 opacity-50 cursor-not-allowed flex items-center justify-center"
 																				title="Only http:// and https:// links can be opened"
 																			>
 																				<ExternalLink size={12} />
@@ -1458,7 +1458,7 @@ export function ToolsView() {
 																			type="button"
 																			onClick={() => handleRecheckLink(bm)}
 																			disabled={isRechecking}
-																			className="p-1.8 bg-white dark:bg-gray-800 border border-gray-250 dark:border-gray-700 rounded-lg hover:bg-gray-50 hover:text-blue-500 text-gray-500 dark:text-gray-400 cursor-pointer flex items-center justify-center disabled:opacity-50"
+																			className="p-1.8 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg hover:bg-gray-50 hover:text-blue-500 text-gray-500 dark:text-gray-400 cursor-pointer flex items-center justify-center disabled:opacity-50"
 																			title="Recheck Link Status"
 																		>
 																			<RefreshCw
@@ -1482,8 +1482,8 @@ export function ToolsView() {
 																			}
 																			className={`px-2.5 py-1.5 border rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer transition-all ${
 																				bm.ignoredDead
-																					? "bg-gray-150 border-gray-305 text-gray-750 hover:bg-gray-200"
-																					: "bg-white dark:bg-gray-800 border-gray-250 dark:border-gray-700 hover:bg-gray-50 text-gray-650 dark:text-gray-300"
+																					? "bg-gray-100 border-gray-300 text-gray-700 hover:bg-gray-200"
+																					: "bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 hover:bg-gray-50 text-gray-700 dark:text-gray-300"
 																			}`}
 																		>
 																			<Check size={11} />
@@ -1500,7 +1500,7 @@ export function ToolsView() {
 																						addIgnoredSite(domain);
 																					}
 																				}}
-																				className="px-2.5 py-1.5 bg-white dark:bg-gray-800 border border-gray-250 dark:border-gray-700 hover:bg-gray-55 text-gray-650 dark:text-gray-300 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer transition-all"
+																				className="px-2.5 py-1.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 hover:bg-gray-50 text-gray-700 dark:text-gray-300 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer transition-all"
 																				title="Ignore all bookmarks from this domain"
 																			>
 																				<Ban size={11} />
@@ -1512,7 +1512,7 @@ export function ToolsView() {
 																		<button
 																			type="button"
 																			onClick={() => handleStartEdit(bm)}
-																			className="p-1.8 bg-white dark:bg-gray-800 border border-gray-250 dark:border-gray-700 rounded-lg hover:bg-gray-50 hover:text-blue-500 text-gray-500 dark:text-gray-400 cursor-pointer"
+																			className="p-1.8 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg hover:bg-gray-50 hover:text-blue-500 text-gray-500 dark:text-gray-400 cursor-pointer"
 																			title="Edit Link"
 																		>
 																			<Edit3 size={12} />
@@ -1524,7 +1524,7 @@ export function ToolsView() {
 																			onClick={() =>
 																				handleDeleteDeadBookmark(bm.id)
 																			}
-																			className="p-1.8 bg-red-50 hover:bg-red-100 dark:bg-red-955/20 text-red-650 dark:text-red-400 rounded-lg border border-red-200 dark:border-red-900/30 cursor-pointer"
+																			className="p-1.8 bg-red-50 hover:bg-red-100 dark:bg-red-950/20 text-red-700 dark:text-red-400 rounded-lg border border-red-200 dark:border-red-900/30 cursor-pointer"
 																			title="Delete Bookmark"
 																		>
 																			<Trash size={12} />
@@ -1565,7 +1565,7 @@ export function ToolsView() {
 													clearHealthScanHistory();
 												}
 											}}
-											className="text-xs bg-red-50 hover:bg-red-100 dark:bg-red-955/20 text-red-650 dark:text-red-400 rounded-xl px-3.5 py-2 border border-red-200 dark:border-red-900/30 font-semibold cursor-pointer"
+											className="text-xs bg-red-50 hover:bg-red-100 dark:bg-red-950/20 text-red-700 dark:text-red-400 rounded-xl px-3.5 py-2 border border-red-200 dark:border-red-900/30 font-semibold cursor-pointer"
 										>
 											Clear History
 										</button>
@@ -1574,12 +1574,12 @@ export function ToolsView() {
 
 								<div className="flex-1 overflow-y-auto space-y-4 pr-1 pb-12">
 									{healthScanHistory.length === 0 ? (
-										<div className="flex flex-col items-center justify-center py-20 bg-gray-50/30 dark:bg-gray-900/10 rounded-2xl border border-dashed border-gray-250 dark:border-gray-800">
+										<div className="flex flex-col items-center justify-center py-20 bg-gray-50/30 dark:bg-gray-900/10 rounded-2xl border border-dashed border-gray-200 dark:border-gray-800">
 											<History className="text-gray-400 mb-3" size={48} />
-											<h4 className="font-bold text-gray-800 dark:text-gray-150 text-base">
+											<h4 className="font-bold text-gray-800 dark:text-gray-100 text-base">
 												No Scan History
 											</h4>
-											<p className="text-xs text-gray-550 dark:text-gray-405 mt-1 max-w-sm text-center leading-relaxed">
+											<p className="text-xs text-text-muted dark:text-gray-400 mt-1 max-w-sm text-center leading-relaxed">
 												Your scan logs will appear here automatically once
 												audits finish.
 											</p>
@@ -1601,13 +1601,13 @@ export function ToolsView() {
 														</span>
 													</div>
 													<div className="flex items-center gap-2 flex-wrap">
-														<span className="text-[10.5px] text-emerald-600 dark:text-emerald-400 font-semibold bg-emerald-50 dark:bg-emerald-955/20 px-2 py-0.5 rounded border border-emerald-100 dark:border-emerald-900/20">
+														<span className="text-[10.5px] text-emerald-600 dark:text-emerald-400 font-semibold bg-emerald-50 dark:bg-emerald-950/20 px-2 py-0.5 rounded border border-emerald-100 dark:border-emerald-900/20">
 															{entry.summary.alive} Alive
 														</span>
-														<span className="text-[10.5px] text-red-650 dark:text-red-400 font-semibold bg-red-50 dark:bg-red-955/20 px-2 py-0.5 rounded border border-red-150 dark:border-red-900/20">
+														<span className="text-[10.5px] text-red-700 dark:text-red-400 font-semibold bg-red-50 dark:bg-red-950/20 px-2 py-0.5 rounded border border-red-200 dark:border-red-900/20">
 															{entry.summary.dead} Dead
 														</span>
-														<span className="text-[10.5px] text-amber-605 dark:text-amber-400 font-semibold bg-amber-50 dark:bg-amber-955/20 px-2 py-0.5 rounded border border-amber-150 dark:border-amber-900/20">
+														<span className="text-[10.5px] text-amber-700 dark:text-amber-400 font-semibold bg-amber-50 dark:bg-amber-950/20 px-2 py-0.5 rounded border border-amber-200 dark:border-amber-900/20">
 															{entry.summary.unhealthy} Unhealthy
 														</span>
 														<span className="text-[10.5px] text-gray-600 dark:text-gray-400 font-semibold bg-gray-50 dark:bg-gray-800 px-2 py-0.5 rounded border border-gray-200 dark:border-gray-700">
@@ -1636,7 +1636,7 @@ export function ToolsView() {
 																);
 															}
 														}}
-														className="p-2 bg-red-50 hover:bg-red-100 dark:bg-red-955/20 text-red-650 dark:text-red-400 rounded-xl border border-red-200 dark:border-red-900/30 cursor-pointer"
+														className="p-2 bg-red-50 hover:bg-red-100 dark:bg-red-950/20 text-red-700 dark:text-red-400 rounded-xl border border-red-200 dark:border-red-900/30 cursor-pointer"
 														title="Delete Scan Log"
 													>
 														<Trash size={13} />
@@ -1690,7 +1690,7 @@ export function ToolsView() {
 											placeholder="e.g. dev.local"
 											value={newIgnoredDomain}
 											onChange={(e) => setNewIgnoredDomain(e.target.value)}
-											className="flex-1 bg-gray-50 dark:bg-gray-850 border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-blue-500 dark:text-white font-mono"
+											className="flex-1 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-blue-500 dark:text-white font-mono"
 										/>
 										<button
 											type="submit"
@@ -1704,13 +1704,13 @@ export function ToolsView() {
 								{/* Ignored domains list */}
 								<div className="flex-1 flex flex-col space-y-3 overflow-hidden">
 									<div className="flex items-center justify-between shrink-0">
-										<span className="text-xs font-bold text-gray-550 dark:text-gray-400 uppercase tracking-wider">
+										<span className="text-xs font-bold text-text-muted dark:text-gray-400 uppercase tracking-wider">
 											Ignored Domains List ({ignoredSites.length})
 										</span>
 										{ignoredSites.length > 0 && (
 											<div className="relative w-48">
 												<Search
-													className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-450 dark:text-gray-500"
+													className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted dark:text-gray-500"
 													size={12}
 												/>
 												<input
@@ -1718,7 +1718,7 @@ export function ToolsView() {
 													placeholder="Filter domains..."
 													value={ignoredSearch}
 													onChange={(e) => setIgnoredSearch(e.target.value)}
-													className="w-full pl-7 pr-3 py-1 bg-gray-50 dark:bg-gray-850 border border-gray-200 dark:border-gray-700 rounded-xl dark:text-white text-xs outline-none focus:ring-1 focus:ring-blue-500"
+													className="w-full pl-7 pr-3 py-1 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl dark:text-white text-xs outline-none focus:ring-1 focus:ring-blue-500"
 												/>
 											</div>
 										)}
@@ -1726,12 +1726,12 @@ export function ToolsView() {
 
 									<div className="flex-1 overflow-y-auto pb-12 pr-1">
 										{ignoredSites.length === 0 ? (
-											<div className="flex flex-col items-center justify-center py-16 bg-gray-50/20 dark:bg-gray-900/5 rounded-2xl border border-dashed border-gray-250 dark:border-gray-800">
+											<div className="flex flex-col items-center justify-center py-16 bg-gray-50/20 dark:bg-gray-900/5 rounded-2xl border border-dashed border-gray-200 dark:border-gray-800">
 												<Ban
-													className="text-gray-450 dark:text-gray-500 mb-2"
+													className="text-text-muted dark:text-gray-500 mb-2"
 													size={32}
 												/>
-												<h5 className="font-bold text-gray-800 dark:text-gray-150 text-sm">
+												<h5 className="font-bold text-gray-800 dark:text-gray-100 text-sm">
 													No Domains Ignored
 												</h5>
 												<p className="text-xs text-gray-500 mt-0.5">
@@ -1758,7 +1758,7 @@ export function ToolsView() {
 															<button
 																type="button"
 																onClick={() => removeIgnoredSite(site)}
-																className="text-red-500 hover:text-red-700 dark:hover:text-red-400 p-1 hover:bg-red-50 dark:hover:bg-red-955/20 rounded transition-colors cursor-pointer"
+																className="text-red-500 hover:text-red-700 dark:hover:text-red-400 p-1 hover:bg-red-50 dark:hover:bg-red-950/30 rounded transition-colors cursor-pointer"
 																title="Remove Domain"
 															>
 																<Trash size={12} />

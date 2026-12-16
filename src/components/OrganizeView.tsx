@@ -637,7 +637,7 @@ export function OrganizeView() {
 									toggleExpand(node.id);
 								}
 							}}
-							className="p-0.5 rounded hover:bg-gray-200 dark:hover:bg-gray-750 text-gray-400 hover:text-gray-600 transition-colors border-0 bg-transparent cursor-pointer"
+							className="p-0.5 rounded hover:bg-gray-200 dark:hover:bg-gray-700 text-text-muted hover:text-gray-700 dark:hover:text-gray-200 transition-colors border-0 bg-transparent cursor-pointer"
 						>
 							{hasChildren ? (
 								isExpanded ? (
@@ -689,7 +689,7 @@ export function OrganizeView() {
 									)
 								</span>
 								{isFolderEmpty && (
-									<span className="text-[9px] bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-450 px-1.5 py-0.2 rounded font-medium shrink-0 scale-90 origin-left border border-amber-100 dark:border-amber-900/30">
+									<span className="text-[9px] bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 px-1.5 py-0.2 rounded font-medium shrink-0 scale-90 origin-left border border-amber-200 dark:border-amber-900/30">
 										empty
 									</span>
 								)}
@@ -847,14 +847,14 @@ export function OrganizeView() {
 							<button
 								type="button"
 								onClick={() => handleCreateFolder(null)}
-								className="p-1 bg-blue-600 text-white rounded-lg hover:bg-blue-750 transition-colors"
+								className="p-1 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
 							>
 								<Check size={12} />
 							</button>
 							<button
 								type="button"
 								onClick={() => setAddingChildToParentId(null)}
-								className="p-1 bg-gray-200 dark:bg-gray-750 text-gray-500 hover:bg-gray-300 dark:hover:bg-gray-700 rounded-lg transition-colors"
+								className="p-1 bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-200 hover:bg-gray-300 dark:hover:bg-gray-600 rounded-lg transition-colors"
 							>
 								<X size={12} />
 							</button>
@@ -911,7 +911,7 @@ export function OrganizeView() {
 
 					{/* Render real Chrome folders */}
 					{rootRealFolders.length === 0 ? (
-						<p className="text-[11px] text-gray-400 italic text-center py-8">
+						<p className="text-[11px] text-text-muted italic text-center py-8">
 							No Chrome folders detected.
 						</p>
 					) : (
@@ -921,7 +921,7 @@ export function OrganizeView() {
 
 				{/* Prune Empty Folders Card */}
 				{emptyFolders.length > 0 && (
-					<div className="mt-4 p-3 bg-amber-550/5 dark:bg-amber-950/10 border border-amber-250 dark:border-amber-900/30 rounded-xl flex flex-col gap-2 shrink-0 animate-fade-in">
+					<div className="mt-4 p-3 bg-amber-50/70 dark:bg-amber-950/20 border border-amber-300 dark:border-amber-900/40 rounded-xl flex flex-col gap-2 shrink-0 animate-fade-in">
 						<div className="flex items-center justify-between text-xs text-amber-800 dark:text-amber-300">
 							<span className="font-semibold flex items-center gap-1.5">
 								<FolderMinus size={14} className="text-amber-500" />
@@ -1103,11 +1103,11 @@ export function OrganizeView() {
 							<button
 								type="button"
 								onClick={handleSelectedClick}
-								className="bg-purple-100 hover:bg-purple-200 text-purple-750 dark:bg-purple-900/30 dark:text-purple-300 px-2.5 py-1.5 border border-purple-200/50 dark:border-purple-800/40 rounded-lg flex items-center gap-1 font-semibold cursor-pointer"
+								className="bg-purple-100 hover:bg-purple-200 text-purple-800 dark:bg-purple-900/30 dark:text-purple-300 px-2.5 py-1.5 border border-purple-200/50 dark:border-purple-800/40 rounded-lg flex items-center gap-1 font-semibold cursor-pointer"
 							>
 								<Sparkles
 									size={12}
-									className="text-purple-650 dark:text-purple-400"
+									className="text-purple-700 dark:text-purple-300"
 								/>
 								AI Organize Selected
 							</button>
@@ -1241,7 +1241,7 @@ export function OrganizeView() {
 									<button
 										type="button"
 										onClick={toggleSelectAll}
-										className="p-1 text-gray-400 hover:text-gray-650"
+										className="p-1 text-text-muted hover:text-gray-700 dark:hover:text-gray-200"
 									>
 										{selectedBookmarkIds.size === displayedBookmarks.length &&
 										displayedBookmarks.length > 0 ? (
@@ -1274,22 +1274,22 @@ export function OrganizeView() {
 										className="animate-pulse border-b border-gray-100 dark:border-gray-800"
 									>
 										<td className="p-3 text-center">
-											<div className="w-4 h-4 bg-gray-250 dark:bg-gray-750 rounded mx-auto" />
+											<div className="w-4 h-4 bg-gray-200 dark:bg-gray-700 rounded mx-auto" />
 										</td>
 										<td className="p-3">
-											<div className="w-6 h-6 bg-gray-250 dark:bg-gray-750 rounded-lg mx-auto" />
+											<div className="w-6 h-6 bg-gray-200 dark:bg-gray-700 rounded-lg mx-auto" />
 										</td>
 										<td className="p-3">
 											<div className="space-y-2">
-												<div className="h-3.5 bg-gray-250 dark:bg-gray-750 rounded-md w-3/4" />
+												<div className="h-3.5 bg-gray-200 dark:bg-gray-700 rounded-md w-3/4" />
 												<div className="h-2.5 bg-gray-200 dark:bg-gray-800 rounded-md w-1/2" />
 											</div>
 										</td>
 										<td className="p-3">
-											<div className="h-7 bg-gray-250 dark:bg-gray-750 rounded-lg w-full" />
+											<div className="h-7 bg-gray-200 dark:bg-gray-700 rounded-lg w-full" />
 										</td>
 										<td className="p-3 text-center">
-											<div className="w-6 h-6 bg-gray-250 dark:bg-gray-750 rounded-md mx-auto" />
+											<div className="w-6 h-6 bg-gray-200 dark:bg-gray-700 rounded-md mx-auto" />
 										</td>
 									</tr>
 								))
@@ -1297,7 +1297,7 @@ export function OrganizeView() {
 								<tr>
 									<td
 										colSpan={5}
-										className="py-12 text-center text-gray-405 italic"
+										className="py-12 text-center text-text-muted italic"
 									>
 										No bookmarks found match selection criteria.
 									</td>
@@ -1317,7 +1317,7 @@ export function OrganizeView() {
 												<button
 													type="button"
 													onClick={() => toggleSelect(bm.id)}
-													className="p-1 text-gray-400 hover:text-gray-650 shrink-0 cursor-pointer"
+													className="p-1 text-text-muted hover:text-gray-700 dark:hover:text-gray-200 shrink-0 cursor-pointer"
 												>
 													{isChecked ? (
 														<CheckSquare size={14} className="text-blue-500" />
@@ -1445,7 +1445,7 @@ export function OrganizeView() {
 																deleteBookmark(bm.id);
 															}
 														}}
-														className="p-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-400 hover:text-red-650 hover:border-red-200 dark:hover:border-red-950 hover:bg-red-50/50 dark:hover:bg-red-950/30 transition-all cursor-pointer inline-flex items-center justify-center"
+														className="p-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-text-muted hover:text-red-600 dark:hover:text-red-400 hover:border-red-200 dark:hover:border-red-950 hover:bg-red-50/50 dark:hover:bg-red-950/30 transition-all cursor-pointer inline-flex items-center justify-center"
 														title="Delete bookmark"
 													>
 														<Trash2 size={12} />
@@ -1484,7 +1484,7 @@ export function OrganizeView() {
 								type="button"
 								onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
 								disabled={currentPage === 1}
-								className="px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 disabled:opacity-40 hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-750 dark:text-gray-200 transition-colors font-medium cursor-pointer"
+								className="px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 disabled:opacity-40 hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 transition-colors font-medium cursor-pointer"
 							>
 								Previous
 							</button>
@@ -1524,7 +1524,7 @@ export function OrganizeView() {
 									setCurrentPage((prev) => Math.min(totalPages, prev + 1))
 								}
 								disabled={currentPage === totalPages}
-								className="px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 disabled:opacity-40 hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-750 dark:text-gray-200 transition-colors font-medium cursor-pointer"
+								className="px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 disabled:opacity-40 hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 transition-colors font-medium cursor-pointer"
 							>
 								Next
 							</button>
@@ -1538,7 +1538,7 @@ export function OrganizeView() {
 									setItemsPerPage(Number(e.target.value));
 									setCurrentPage(1);
 								}}
-								className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-750 dark:text-white rounded-lg px-2.5 py-1.5 outline-none text-xs cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+								className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-white rounded-lg px-2.5 py-1.5 outline-none text-xs cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
 							>
 								<option value={25}>25 per page</option>
 								<option value={50}>50 per page</option>
@@ -1559,7 +1559,7 @@ export function OrganizeView() {
 							Confirm AI Reorganization
 						</h3>
 
-						<div className="text-sm text-gray-650 dark:text-gray-300 leading-relaxed">
+						<div className="text-sm text-text-secondary leading-relaxed">
 							{reorganizeConfirm.mode === "selected" && (
 								<p>
 									You are about to organize{" "}
@@ -1613,7 +1613,7 @@ export function OrganizeView() {
 								type="button"
 								onClick={() => setReorganizeConfirm(null)}
 								disabled={isSorting}
-								className="px-4 py-2 text-sm text-gray-500 hover:text-gray-750 dark:text-gray-400 dark:hover:text-gray-200 font-medium cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
+								className="px-4 py-2 text-sm text-text-muted hover:text-gray-800 dark:hover:text-gray-200 font-medium cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
 							>
 								Cancel
 							</button>

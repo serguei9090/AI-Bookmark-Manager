@@ -349,7 +349,7 @@ export function SimplePopupView() {
 				) : (
 					<div className="flex items-center gap-2">
 						<span className="w-2.5 h-2.5 rounded-full bg-blue-600 animate-pulse"></span>
-						<span className="font-bold text-xs text-gray-500 dark:text-gray-450 uppercase tracking-widest">
+						<span className="font-bold text-xs text-text-muted uppercase tracking-widest">
 							{searchQuery ? "Search Results" : "Recently added"}
 						</span>
 					</div>
@@ -395,7 +395,7 @@ export function SimplePopupView() {
 						onSubmit={handleSaveSettings}
 						className="space-y-4 pr-1 animate-fade-in"
 					>
-						<h3 className="font-bold text-sm text-gray-850 dark:text-white mb-2 flex items-center gap-1.5">
+						<h3 className="font-bold text-sm text-gray-900 dark:text-white mb-2 flex items-center gap-1.5">
 							<Settings size={16} className="text-blue-500" />
 							Popup Parameters
 						</h3>
@@ -404,7 +404,7 @@ export function SimplePopupView() {
 							<div>
 								<label
 									htmlFor="popup-provider-select"
-									className="block text-[10px] font-bold text-gray-400 dark:text-gray-505 uppercase tracking-wider mb-1"
+									className="block text-[10px] font-bold text-text-muted uppercase tracking-wider mb-1"
 								>
 									AI Provider
 								</label>
@@ -454,7 +454,7 @@ export function SimplePopupView() {
 							<div>
 								<label
 									htmlFor="popup-endpoint-url"
-									className="block text-[10px] font-bold text-gray-400 dark:text-gray-505 uppercase tracking-wider mb-1"
+									className="block text-[10px] font-bold text-text-muted uppercase tracking-wider mb-1"
 								>
 									{localProvider === "gemini"
 										? "Google Gemini"
@@ -468,7 +468,7 @@ export function SimplePopupView() {
 									Endpoint URL
 								</label>
 								<span
-									className="block text-[9px] text-gray-500 dark:text-gray-450 mb-1 truncate"
+									className="block text-[9px] text-text-muted mb-1 truncate"
 									title={activeUrl}
 								>
 									Currently using:{" "}
@@ -492,7 +492,7 @@ export function SimplePopupView() {
 							<div>
 								<label
 									htmlFor="popup-api-key"
-									className="block text-[10px] font-bold text-gray-400 dark:text-gray-505 uppercase tracking-wider mb-1"
+									className="block text-[10px] font-bold text-text-muted uppercase tracking-wider mb-1"
 								>
 									API Key / Secret Token
 								</label>
@@ -520,7 +520,7 @@ export function SimplePopupView() {
 								<div className="flex justify-between items-center mb-1">
 									<label
 										htmlFor="popup-model-select"
-										className="block text-[10px] font-bold text-gray-400 dark:text-gray-505 uppercase tracking-wider"
+										className="block text-[10px] font-bold text-text-muted uppercase tracking-wider"
 									>
 										Model Selection
 									</label>
@@ -529,7 +529,7 @@ export function SimplePopupView() {
 											type="button"
 											onClick={handleTestConnection}
 											disabled={isTesting}
-											className="px-1.5 py-0.5 text-[9px] font-semibold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/40 dark:text-emerald-450 rounded border border-emerald-150 dark:border-emerald-900/30 transition-all cursor-pointer flex items-center gap-0.5 disabled:opacity-50 active:scale-95 shadow-sm"
+											className="px-1.5 py-0.5 text-[9px] font-semibold bg-action-emerald-bg hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-action-emerald-fg rounded border border-action-emerald-border transition-all cursor-pointer flex items-center gap-0.5 disabled:opacity-50 active:scale-95 shadow-sm"
 										>
 											{isTesting ? "Testing..." : "Test Connection"}
 										</button>
@@ -537,7 +537,7 @@ export function SimplePopupView() {
 											type="button"
 											onClick={handleFetchModels}
 											disabled={isFetching}
-											className="px-1.5 py-0.5 text-[9px] font-semibold bg-blue-50 hover:bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:hover:bg-blue-900/40 dark:text-blue-400 rounded border border-blue-150 dark:border-blue-900/30 transition-all cursor-pointer flex items-center gap-0.5 disabled:opacity-50 active:scale-95 shadow-sm"
+											className="px-1.5 py-0.5 text-[9px] font-semibold bg-action-blue-bg hover:bg-blue-100 dark:hover:bg-blue-900/60 text-action-blue-fg rounded border border-action-blue-border transition-all cursor-pointer flex items-center gap-0.5 disabled:opacity-50 active:scale-95 shadow-sm"
 											title="Fetch live model list"
 										>
 											<RefreshCw
@@ -554,8 +554,8 @@ export function SimplePopupView() {
 									<div
 										className={`mb-2 flex items-start gap-1.5 text-[10px] border rounded-lg px-2.5 py-1.5 ${
 											testStatus.type === "success"
-												? "text-emerald-750 dark:text-emerald-450 bg-emerald-50 dark:bg-emerald-950/20 border-emerald-250 dark:border-emerald-900/30"
-												: "text-red-750 dark:text-red-450 bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800"
+												? "text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800"
+												: "text-red-800 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border-red-300 dark:border-red-800"
 										}`}
 									>
 										<span>{testStatus.type === "success" ? "✓" : "✗"}</span>
@@ -565,7 +565,7 @@ export function SimplePopupView() {
 
 								{/* Fetch Error banner */}
 								{fetchError && (
-									<div className="mb-2 flex items-start gap-1.5 text-[10px] text-red-655 dark:text-red-400 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg px-2.5 py-1.5">
+									<div className="mb-2 flex items-start gap-1.5 text-[10px] text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg px-2.5 py-1.5">
 										<span>✗</span>
 										<span className="break-all">{fetchError}</span>
 									</div>
@@ -609,7 +609,7 @@ export function SimplePopupView() {
 									</p>
 								)}
 								{fetchedModels.length > 0 && (
-									<p className="text-[9px] text-emerald-600 dark:text-emerald-450 mt-1">
+									<p className="text-[9px] text-emerald-700 dark:text-emerald-400 mt-1">
 										✓ {fetchedModels.length} model
 										{fetchedModels.length !== 1 ? "s" : ""} loaded
 									</p>
@@ -640,7 +640,7 @@ export function SimplePopupView() {
 								<div className="flex items-center justify-between">
 									<label
 										htmlFor="popup-auto-organize-toggle"
-										className="block text-[10px] font-bold text-gray-400 dark:text-gray-505 uppercase tracking-wider"
+										className="block text-[10px] font-bold text-text-muted uppercase tracking-wider"
 									>
 										AI Auto-Organize
 									</label>
@@ -659,7 +659,7 @@ export function SimplePopupView() {
 										/>
 									</button>
 								</div>
-								<p className="text-[9px] text-gray-400 dark:text-gray-500 leading-normal">
+								<p className="text-[9px] text-text-muted leading-normal">
 									Automatically summarize, tag, and sort new bookmarks.
 								</p>
 
@@ -667,7 +667,7 @@ export function SimplePopupView() {
 									<div className="space-y-1 mt-1.5">
 										<label
 											htmlFor="popup-monitored-folder"
-											className="block text-[9px] font-bold text-gray-400 dark:text-gray-505 uppercase tracking-wider"
+											className="block text-[9px] font-bold text-text-muted uppercase tracking-wider"
 										>
 											Monitored Folder
 										</label>
@@ -780,7 +780,7 @@ export function SimplePopupView() {
 							<button
 								type="button"
 								onClick={() => handleOpenDashboard()}
-								className="w-full bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-350 font-bold py-2 rounded-xl text-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+								className="w-full bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-text-secondary font-bold py-2 rounded-xl text-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer"
 							>
 								<LayoutGrid size={14} />
 								<span>Open Administrative Dashboard ↗</span>
@@ -792,7 +792,7 @@ export function SimplePopupView() {
 					<div className="space-y-2.5 animate-fade-in">
 						{/* Failed Bookmarks Warning Banner */}
 						{actualFailedCount > 0 && (
-							<div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-red-50 dark:bg-red-950/20 border border-red-150 dark:border-red-900/30 text-xs text-red-800 dark:text-red-300 animate-fade-in">
+							<div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/40 text-xs text-red-800 dark:text-red-300 animate-fade-in">
 								<div className="flex items-center gap-2 min-w-0">
 									<AlertCircle
 										size={16}
@@ -813,7 +813,7 @@ export function SimplePopupView() {
 									<button
 										type="button"
 										onClick={() => setShowSettings(true)}
-										className="text-[10px] font-bold bg-gray-200 hover:bg-gray-300 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-350 px-2 py-1 rounded-lg transition-colors cursor-pointer"
+										className="text-[10px] font-bold bg-gray-200 hover:bg-gray-300 dark:bg-gray-800 dark:hover:bg-gray-700 text-text-secondary px-2 py-1 rounded-lg transition-colors cursor-pointer"
 									>
 										View
 									</button>
@@ -832,14 +832,14 @@ export function SimplePopupView() {
 								placeholder="Search bookmarks by title, URL or tag..."
 								value={searchQuery}
 								onChange={(e) => setSearchQuery(e.target.value)}
-								className="w-full pl-9 pr-4 py-2 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl text-xs focus:ring-2 focus:ring-blue-500 focus:bg-white dark:focus:bg-gray-800 outline-none text-gray-850 dark:text-white transition-all"
+								className="w-full pl-9 pr-4 py-2 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl text-xs focus:ring-2 focus:ring-blue-500 focus:bg-white dark:focus:bg-gray-800 outline-none text-gray-900 dark:text-white transition-all"
 							/>
 						</div>
 
 						{/* LIST */}
 						<ul className="space-y-1.5 list-none m-0 p-0">
 							{filteredBookmarks.length === 0 ? (
-								<li className="flex flex-col items-center justify-center py-12 text-center text-gray-400 dark:text-gray-650">
+								<li className="flex flex-col items-center justify-center py-12 text-center text-text-muted">
 									<Globe
 										className="text-gray-300 dark:text-gray-700 mb-2"
 										size={30}
@@ -920,7 +920,7 @@ export function SimplePopupView() {
 															/>
 														)}
 													</div>
-													<span className="text-[10px] text-gray-500 dark:text-gray-450 truncate block mt-0.5">
+													<span className="text-[10px] text-text-muted truncate block mt-0.5">
 														{parseDomainName(bm.url)}
 													</span>
 												</div>
