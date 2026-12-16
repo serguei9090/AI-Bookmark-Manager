@@ -1,3 +1,5 @@
+import { redactSecrets } from "./redactSecrets";
+
 export type DebugLogEntry = {
 	ts: number;
 	level: "info" | "warn" | "error";
@@ -46,7 +48,7 @@ export async function debugLog(
 			stage: entry.stage,
 			bookmarkId: entry.bookmarkId,
 			title: entry.title,
-			message: entry.message,
+			message: redactSecrets(entry.message),
 		});
 		await writeRaw(entries.slice(-DEBUG_LOG_MAX));
 	} catch (_e) {
@@ -72,7 +74,7 @@ export function formatDebugLog(entries: DebugLogEntry[]): string {
 			(e) =>
 				`[${new Date(e.ts).toISOString()}] ${e.level.toUpperCase()} (${e.source}/${e.stage})${
 					e.title ? ` "${e.title}"` : ""
-				}${e.bookmarkId ? ` [#${e.bookmarkId}]` : ""}: ${e.message}`,
+				}${e.bookmarkId ? ` [#${e.bookmarkId}]` : ""}: ${redactSecrets(e.message)}`,
 		)
 		.join("\n");
 }

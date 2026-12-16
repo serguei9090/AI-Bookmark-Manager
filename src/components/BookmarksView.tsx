@@ -18,6 +18,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { summarizeBookmark } from "../services/aiService";
 import { useAppContext } from "../store";
 import { AI_PROCESSING_STALE_MS, type Bookmark } from "../types";
+import { redactSecrets } from "../utils/redactSecrets";
 import { getFaviconUrl, parseDomainName } from "../utils/urlUtils";
 
 export function BookmarksView() {
@@ -165,7 +166,9 @@ export function BookmarksView() {
 			});
 		} catch (e) {
 			console.error(e);
-			const errMsg = e instanceof Error ? e.message : "connection failed";
+			const errMsg = redactSecrets(
+				e instanceof Error ? e.message : "connection failed",
+			);
 			updateBookmark(bookmark.id, {
 				summary: `Failsafe Summary for ${bookmark.title}: Expert documentation and reference resource for programmers. (Error: ${errMsg})`,
 				tags: ["failsafe", "ai"],
