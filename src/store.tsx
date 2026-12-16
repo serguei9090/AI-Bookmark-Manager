@@ -573,7 +573,11 @@ async function getStorageItem<T = unknown>(key: string): Promise<T | null> {
 	return item ? (JSON.parse(item) as T) : null;
 }
 
-const setStorageItem = async (key: string, value: unknown): Promise<void> => {
+export async function setStorageItem(
+	key: string,
+	value: unknown,
+	syncShadow: typeof saveToShadowFolder = saveToShadowFolder,
+): Promise<void> {
 	if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local) {
 		await new Promise<void>((resolve) => {
 			chrome.storage.local.set({ [key]: value }, () => {
@@ -581,28 +585,23 @@ const setStorageItem = async (key: string, value: unknown): Promise<void> => {
 			});
 		});
 
-		// Cross-device sync: bookmark/folder metadata AND the semantic-search
-		// toggle+provider (never API keys) get mirrored into the shadow folder
-		// so the MCP server can honor the same on/off state as the extension UI.
-		if (
-			key === "bm_metadata_bookmarks" ||
-			key === "bm_metadata_folders" ||
-			key === "bm_settings"
-		) {
+		// Cross-device sync: only bookmark and folder metadata are mirrored
+		// into the `.ai_bookmark_metadata` shadow folder.
+		if (key === "bm_metadata_bookmarks" || key === "bm_metadata_folders") {
 			try {
 				const bmsMeta =
 					key === "bm_metadata_bookmarks"
 						? (value as Record<string, BookmarkMetaItem>)
-						: (await getStorageItem<Record<string, BookmarkMetaItem>>(
+						: ((await getStorageItem<Record<string, BookmarkMetaItem>>(
 								"bm_metadata_bookmarks",
-							)) || {};
+							)) ?? {});
 				const folsMeta =
 					key === "bm_metadata_folders"
 						? (value as Record<string, FolderMetaItem>)
-						: (await getStorageItem<Record<string, FolderMetaItem>>(
+						: ((await getStorageItem<Record<string, FolderMetaItem>>(
 								"bm_metadata_folders",
-							)) || {};
-				saveToShadowFolder(bmsMeta, folsMeta).catch((err) => {
+							)) ?? {});
+				syncShadow(bmsMeta, folsMeta).catch((err) => {
 					console.warn("[SyncStorage] Background shadow save error:", err);
 				});
 			} catch (e) {
@@ -612,7 +611,7 @@ const setStorageItem = async (key: string, value: unknown): Promise<void> => {
 		return;
 	}
 	localStorage.setItem(key, JSON.stringify(value));
-};
+}
 
 type AppContextType = {
 	bookmarks: Bookmark[];
