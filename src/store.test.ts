@@ -1,10 +1,21 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+	type BookmarkMetaItem,
+	CHUNK_PREFIX,
+	chunkPayload,
+	DUMMY_URL_PREFIX,
+	type FolderMetaItem,
+	invalidateMetadataFolderCache,
+	METADATA_FOLDER_NAME,
+	saveToShadowFolder,
+} from "./services/syncStorage";
+import {
 	CHROME_API_BATCH_SIZE,
 	injectPresetDataIntoChrome,
 	revertChromeBookmarksTree,
 	runInBatches,
+	setStorageItem,
 } from "./store";
 import type { Bookmark, Folder } from "./types";
 
@@ -28,6 +39,7 @@ interface MockChromeStats {
 	removeTreeCalls: number;
 	removedTreeIds: string[];
 	maxConcurrentOps: number;
+	storageGetCounts: Map<string, number>;
 	storageSetCounts: Map<string, number>;
 	concurrentSameNodeViolations: string[];
 }
@@ -90,6 +102,7 @@ function createMockChromeEnv(latencyMs: number): MockChromeEnv {
 		removeTreeCalls: 0,
 		removedTreeIds: [],
 		maxConcurrentOps: 0,
+		storageGetCounts: new Map<string, number>(),
 		storageSetCounts: new Map<string, number>(),
 		concurrentSameNodeViolations: [],
 	};
@@ -337,6 +350,10 @@ function createMockChromeEnv(latencyMs: number): MockChromeEnv {
 					scheduleIpc(() => {
 						const out: Record<string, unknown> = {};
 						for (const key of keys) {
+							stats.storageGetCounts.set(
+								key,
+								(stats.storageGetCounts.get(key) ?? 0) + 1,
+							);
 							if (key in storage) {
 								out[key] = storage[key];
 							}
@@ -745,5 +762,184 @@ describe("injectPresetDataIntoChrome", () => {
 			batchedMs * 5 < serialMs,
 			`Expected batched preset injection (${batchedMs.toFixed(1)}ms) to be at least 5x faster than serial (${serialMs.toFixed(1)}ms)`,
 		);
+	});
+});
+
+describe("setStorageItem", () => {
+	it("persists bm_settings without reading metadata or calling saveToShadowFolder", async () => {
+		const env = createMockChromeEnv(0);
+		env.storage.bm_metadata_bookmarks = {
+			"10": { tags: ["dev"], summary: "Example" },
+		};
+		env.storage.bm_metadata_folders = {
+			"20": { promptContext: "Work bookmarks" },
+		};
+
+		const shadowCalls: Array<{
+			bookmarks: Record<string, BookmarkMetaItem>;
+			folders: Record<string, FolderMetaItem>;
+		}> = [];
+		const spySyncShadow = async (
+			bmsMeta: Record<string, BookmarkMetaItem>,
+			folsMeta: Record<string, FolderMetaItem>,
+		): Promise<boolean> => {
+			shadowCalls.push({ bookmarks: bmsMeta, folders: folsMeta });
+			return true;
+		};
+
+		const settingsPayload = {
+			darkMode: true,
+			temperature: 0.4,
+			systemPrompt: "Updated prompt",
+		};
+
+		await withMockChrome(env, () =>
+			setStorageItem("bm_settings", settingsPayload, spySyncShadow),
+		);
+
+		assert.deepEqual(env.storage.bm_settings, settingsPayload);
+		assert.equal(env.stats.storageSetCounts.get("bm_settings"), 1);
+		assert.equal(
+			env.stats.storageGetCounts.get("bm_metadata_bookmarks"),
+			undefined,
+		);
+		assert.equal(
+			env.stats.storageGetCounts.get("bm_metadata_folders"),
+			undefined,
+		);
+		assert.equal(shadowCalls.length, 0);
+		assert.equal(env.stats.createCalls, 0);
+		assert.equal(env.stats.removeCalls, 0);
+	});
+
+	it("triggers zero chrome.bookmarks mutations in .ai_bookmark_metadata on bm_settings write with a 2,000-bookmark fixture", async () => {
+		// Cancel any leftover debounced shadow-save timer scheduled by earlier tests
+		await saveToShadowFolder({}, {}, undefined, true);
+		invalidateMetadataFolderCache();
+		const env = createMockChromeEnv(0);
+
+		const bookmarksMeta: Record<string, BookmarkMetaItem> = {};
+		for (let i = 0; i < 2000; i += 1) {
+			bookmarksMeta[`bm-${i}`] = {
+				tags: [`tag-${i % 20}`, `category-${i % 10}`],
+				summary: `Summary for bookmark ${i} describing engineering docs and architecture notes for testing shadow folder chunking.`,
+				manuallyAssigned: i % 2 === 0,
+			};
+		}
+		const foldersMeta: Record<string, FolderMetaItem> = {
+			"10": { promptContext: "Engineering resources" },
+		};
+		env.storage.bm_metadata_bookmarks = bookmarksMeta;
+		env.storage.bm_metadata_folders = foldersMeta;
+
+		const shadowFolder = env.seedFolder("2", METADATA_FOLDER_NAME);
+		const chunks = chunkPayload({
+			version: 1,
+			updatedAt: Date.now(),
+			bookmarks: bookmarksMeta,
+			folders: foldersMeta,
+		});
+		assert.ok(
+			chunks.length >= 100,
+			`Expected large chunk count for 2,000 bookmarks, got ${chunks.length}`,
+		);
+		for (let i = 0; i < chunks.length; i += 1) {
+			env.seedBookmark(
+				shadowFolder.id,
+				`${CHUNK_PREFIX}${i}_${chunks.length}:::${chunks[i]}`,
+				`${DUMMY_URL_PREFIX}${i}`,
+			);
+		}
+
+		await withMockChrome(env, async () => {
+			await setStorageItem("bm_settings", { darkMode: true, temperature: 0.5 });
+			// Wait past saveToShadowFolder's 800ms debounce window to confirm no deferred sync fires
+			await new Promise((resolve) => setTimeout(resolve, 900));
+		});
+
+		assert.deepEqual(env.storage.bm_settings, {
+			darkMode: true,
+			temperature: 0.5,
+		});
+		assert.equal(env.stats.removeCalls, 0);
+		assert.equal(env.stats.createCalls, 0);
+		assert.equal(
+			env.stats.storageGetCounts.get("bm_metadata_bookmarks"),
+			undefined,
+		);
+		assert.equal(
+			env.stats.storageGetCounts.get("bm_metadata_folders"),
+			undefined,
+		);
+	});
+
+	it("calls saveToShadowFolder with both metadata maps on bm_metadata_bookmarks write", async () => {
+		const env = createMockChromeEnv(0);
+		const existingFoldersMeta: Record<string, FolderMetaItem> = {
+			"20": { promptContext: "Reading list" },
+		};
+		env.storage.bm_metadata_folders = existingFoldersMeta;
+
+		const updatedBookmarksMeta: Record<string, BookmarkMetaItem> = {
+			"10": { tags: ["ai", "docs"], summary: "AI reference" },
+		};
+
+		const shadowCalls: Array<{
+			bookmarks: Record<string, BookmarkMetaItem>;
+			folders: Record<string, FolderMetaItem>;
+		}> = [];
+		const spySyncShadow = async (
+			bmsMeta: Record<string, BookmarkMetaItem>,
+			folsMeta: Record<string, FolderMetaItem>,
+		): Promise<boolean> => {
+			shadowCalls.push({ bookmarks: bmsMeta, folders: folsMeta });
+			return true;
+		};
+
+		await withMockChrome(env, () =>
+			setStorageItem(
+				"bm_metadata_bookmarks",
+				updatedBookmarksMeta,
+				spySyncShadow,
+			),
+		);
+
+		assert.deepEqual(env.storage.bm_metadata_bookmarks, updatedBookmarksMeta);
+		assert.equal(shadowCalls.length, 1);
+		assert.deepEqual(shadowCalls[0].bookmarks, updatedBookmarksMeta);
+		assert.deepEqual(shadowCalls[0].folders, existingFoldersMeta);
+	});
+
+	it("calls saveToShadowFolder with both metadata maps on bm_metadata_folders write", async () => {
+		const env = createMockChromeEnv(0);
+		const existingBookmarksMeta: Record<string, BookmarkMetaItem> = {
+			"10": { tags: ["tools"], summary: "Utility site" },
+		};
+		env.storage.bm_metadata_bookmarks = existingBookmarksMeta;
+
+		const updatedFoldersMeta: Record<string, FolderMetaItem> = {
+			"20": { promptContext: "Updated folder prompt" },
+		};
+
+		const shadowCalls: Array<{
+			bookmarks: Record<string, BookmarkMetaItem>;
+			folders: Record<string, FolderMetaItem>;
+		}> = [];
+		const spySyncShadow = async (
+			bmsMeta: Record<string, BookmarkMetaItem>,
+			folsMeta: Record<string, FolderMetaItem>,
+		): Promise<boolean> => {
+			shadowCalls.push({ bookmarks: bmsMeta, folders: folsMeta });
+			return true;
+		};
+
+		await withMockChrome(env, () =>
+			setStorageItem("bm_metadata_folders", updatedFoldersMeta, spySyncShadow),
+		);
+
+		assert.deepEqual(env.storage.bm_metadata_folders, updatedFoldersMeta);
+		assert.equal(shadowCalls.length, 1);
+		assert.deepEqual(shadowCalls[0].bookmarks, existingBookmarksMeta);
+		assert.deepEqual(shadowCalls[0].folders, updatedFoldersMeta);
 	});
 });
