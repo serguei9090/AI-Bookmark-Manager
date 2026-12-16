@@ -18,7 +18,11 @@ import {
 } from "../services/aiService";
 import { useAppContext } from "../store";
 import type { Folder, Proposal } from "../types";
-import { getRealFolderId as sharedGetRealFolderId } from "../utils/folderUtils";
+import {
+	buildBlueprintFolderBookmarkCounts,
+	EMPTY_FOLDER_COUNTS,
+	getRealFolderId as sharedGetRealFolderId,
+} from "../utils/folderUtils";
 
 export function CategoriesView() {
 	const {
@@ -275,45 +279,14 @@ export function CategoriesView() {
 		return map;
 	}, [aiFolders]);
 
-	const getDescendantAiFolderIds = (aiFolderId: string): string[] => {
-		const children = aiFolders.filter((f) => f.parentId === aiFolderId);
-		return [
-			aiFolderId,
-			...children.flatMap((c) => getDescendantAiFolderIds(c.id)),
-		];
-	};
-
-	const getBookmarksCount = (aiFolderId: string) => {
-		const descendantIds = getDescendantAiFolderIds(aiFolderId);
-		const realFolderIds = descendantIds
-			.map((id) => getRealFolderId(id))
-			.filter((id): id is string => id !== null);
-
-		const directAiId = aiFolderId;
-		const directRealId = getRealFolderId(aiFolderId);
-
-		const directCount = bookmarks.filter(
-			(b) =>
-				b.folderId === directAiId ||
-				(directRealId !== null && b.folderId === directRealId),
-		).length;
-
-		const totalCount = bookmarks.filter(
-			(b) =>
-				b.folderId !== null &&
-				(descendantIds.includes(b.folderId) ||
-					realFolderIds.includes(b.folderId)),
-		).length;
-
-		return {
-			direct: directCount,
-			total: totalCount,
-			hasSubfolders: descendantIds.length > 1,
-		};
-	};
+	const blueprintFolderCountsMap = useMemo(
+		() => buildBlueprintFolderBookmarkCounts(aiFolders, folders, bookmarks),
+		[aiFolders, folders, bookmarks],
+	);
 
 	const renderBookmarkCount = (nodeId: string) => {
-		const { direct, total, hasSubfolders } = getBookmarksCount(nodeId);
+		const { direct, total, hasSubfolders } =
+			blueprintFolderCountsMap.get(nodeId) ?? EMPTY_FOLDER_COUNTS;
 		if (hasSubfolders && total !== direct) {
 			return `${direct} (${total} total) Items`;
 		}
