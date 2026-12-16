@@ -26,6 +26,10 @@ import { autoSortBookmarks, withRetry } from "../services/aiService";
 import { useAppContext } from "../store";
 import type { Folder as FolderType } from "../types";
 import {
+	applyOrganizeMapping,
+	collectAllowedTargetAiFolderIds,
+} from "../utils/aiSortUtils";
+import {
 	buildFolderBookmarkCounts,
 	EMPTY_FOLDER_COUNTS,
 } from "../utils/folderUtils";
@@ -437,14 +441,15 @@ export function OrganizeView() {
 					),
 			);
 
-			let reorganizedCount = 0;
 			const skippedCount = bookmarks.length - webTargets.length;
 
 			if (mapping && Object.keys(mapping).length > 0) {
-				// Collect all unique target AI folder IDs that are NOT null
-				const uniqueAiFolderIds = Array.from(
-					new Set(Object.values(mapping)),
-				).filter(Boolean) as string[];
+				// Collect all unique target AI folder IDs referenced by allowed targets
+				const uniqueAiFolderIds = collectAllowedTargetAiFolderIds(
+					webTargets,
+					aiFolders,
+					mapping,
+				);
 
 				// We will build a mapping cache of aiFolderId -> realFolderId
 				const aiToRealFolderMap: Record<string, string | null> = {};
@@ -501,21 +506,16 @@ export function OrganizeView() {
 				}
 
 				// Now map the bookmarks with the resolved real folder IDs
-				const updated = bookmarks.map((b) => {
-					if (mapping[b.id] !== undefined) {
-						const targetAiId = mapping[b.id];
-						const realId = targetAiId
-							? aiToRealFolderMap[targetAiId] || null
-							: null;
-						reorganizedCount++;
-						return {
-							...b,
-							folderId: realId,
-							manuallyAssigned: false, // AI sorted are not locked
-						};
-					}
-					return b;
-				});
+				const { updatedBookmarks: updated, reorganizedCount } =
+					applyOrganizeMapping({
+						bookmarks,
+						webTargets,
+						aiFolders,
+						mapping,
+						aiToRealFolderMap,
+						mode,
+						includeManual,
+					});
 
 				const logMsg =
 					mode === "selected"
