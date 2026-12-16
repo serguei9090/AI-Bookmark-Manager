@@ -44,6 +44,7 @@ import {
 	isDeltaHistoryEntry,
 	reconstructStateAtEntry,
 } from "./utils/historyDelta";
+import { redactSecrets } from "./utils/redactSecrets";
 import { isExtension } from "./utils/urlUtils";
 
 // Initial Data
@@ -1092,8 +1093,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 							});
 						} catch (e) {
 							console.error(`Bulk summarize failed for ${bm.title}:`, e);
-							const errMsg =
-								e instanceof Error ? e.message : "connection failed";
+							const errMsg = redactSecrets(
+								e instanceof Error ? e.message : "connection failed",
+							);
 							updateBookmark(bm.id, {
 								summary: `Failsafe Summary for ${bm.title}: expert reference. (Error: ${errMsg})`,
 								tags: ["failsafe", "ai"],
@@ -2444,7 +2446,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 					addToast(`AI processed: "${title}" (no category matched)`, "warning");
 				}
 			} catch (err) {
-				const errMsg = err instanceof Error ? err.message : String(err);
+				const errMsg = redactSecrets(
+					err instanceof Error ? err.message : String(err),
+				);
 				console.error("AI Auto-Organize failed for bookmark:", id, err);
 				debugLog({
 					level: "error",

@@ -24,6 +24,7 @@ import {
 } from "./types";
 import { decryptSettings } from "./utils/crypto";
 import { debugLog } from "./utils/debugLog";
+import { redactSecrets } from "./utils/redactSecrets";
 
 type FolderRef = { id: string; name: string };
 type StoredSettings = Partial<Settings> & Record<string, unknown>;
@@ -436,7 +437,9 @@ async function triggerBackgroundAutoOrganize(
 			bmObj,
 		);
 	} catch (err) {
-		const errMsg = err instanceof Error ? err.message : String(err);
+		const errMsg = redactSecrets(
+			err instanceof Error ? err.message : String(err),
+		);
 		console.error("AI Auto-Organize background failed:", err);
 		await log("error", "failed", errMsg, { id, title });
 		// Mark as failed in metadata

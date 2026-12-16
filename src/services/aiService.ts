@@ -1,4 +1,5 @@
 import type { Bookmark, Folder, Proposal, Settings } from "../types";
+import { redactSecrets } from "../utils/redactSecrets";
 
 function cleanAndParseJson(text: string): unknown {
 	const cleaned = text.trim();
@@ -184,12 +185,12 @@ async function callLlmDirect(
 	try {
 		if (provider === "gemini") {
 			// Direct Gemini API call
-			const cleanBaseUrl = baseUrl.replace(/\/$/, "");
+			const cleanBaseUrl = baseUrl.replace(/\/+$/u, "");
 			// Support custom path if user provided full v1/v1beta, otherwise default to v1beta
 			const isFullUrl = cleanBaseUrl.includes("/v1");
 			const apiUrl = isFullUrl
-				? `${cleanBaseUrl}/models/${model}:generateContent?key=${apiKey}`
-				: `${cleanBaseUrl}/v1beta/models/${model}:generateContent?key=${apiKey}`;
+				? `${cleanBaseUrl}/models/${model}:generateContent`
+				: `${cleanBaseUrl}/v1beta/models/${model}:generateContent`;
 
 			const body: {
 				contents: Array<{
@@ -222,17 +223,22 @@ async function callLlmDirect(
 				}
 			}
 
+			const headers: Record<string, string> = {
+				"Content-Type": "application/json",
+			};
+			if (apiKey) {
+				headers["x-goog-api-key"] = apiKey;
+			}
+
 			const res = await fetch(apiUrl, {
 				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-				},
+				headers,
 				body: JSON.stringify(body),
 				signal: controller.signal,
 			});
 
 			if (!res.ok) {
-				const errText = await res.text();
+				const errText = redactSecrets(await res.text());
 				const truncatedErr =
 					errText.length > 500 ? `${errText.substring(0, 500)}...` : errText;
 				throw new Error(`Gemini API Error (${res.status}): ${truncatedErr}`);
@@ -303,7 +309,7 @@ async function callLlmDirect(
 		});
 
 		if (!res.ok) {
-			const errText = await res.text();
+			const errText = redactSecrets(await res.text());
 			const truncatedErr =
 				errText.length > 500 ? `${errText.substring(0, 500)}...` : errText;
 			throw new Error(
@@ -614,16 +620,15 @@ ${bookmarks.map((b) => `- URL: ${b.url}, Title: ${b.title}`).join("\n")}`;
 /** Unified connection tester to verify API endpoints with given settings */
 export async function testConnection(settings: Settings): Promise<void> {
 	const { url: baseUrl, apiKey } = getProviderConfig(settings);
-	const base = baseUrl.replace(/\/$/, "");
+	const base = baseUrl.replace(/\/+$/u, "");
 
 	let testUrl = "";
 	const headers: Record<string, string> = {};
 
 	if (settings.provider === "gemini") {
 		const isFullUrl = base.includes("/v1");
-		testUrl = isFullUrl
-			? `${base}/models?key=${apiKey}`
-			: `${base}/v1beta/models?key=${apiKey}`;
+		testUrl = isFullUrl ? `${base}/models` : `${base}/v1beta/models`;
+		if (apiKey) headers["x-goog-api-key"] = apiKey;
 	} else if (settings.provider === "openai") {
 		testUrl = `${base}/models`;
 		if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
@@ -653,17 +658,17 @@ export async function fetchModels(settings: Settings): Promise<{
 	metaMap: Record<string, { outputTokenLimit?: number }>;
 }> {
 	const { url: baseUrl, apiKey } = getProviderConfig(settings);
-	const base = baseUrl.replace(/\/$/, "");
+	const base = baseUrl.replace(/\/+$/u, "");
 
 	let models: string[] = [];
 	const metaMap: Record<string, { outputTokenLimit?: number }> = {};
 
 	if (settings.provider === "gemini") {
 		const isFullUrl = base.includes("/v1");
-		const listUrl = isFullUrl
-			? `${base}/models?key=${apiKey}`
-			: `${base}/v1beta/models?key=${apiKey}`;
-		const res = await fetch(listUrl);
+		const listUrl = isFullUrl ? `${base}/models` : `${base}/v1beta/models`;
+		const headers: Record<string, string> = {};
+		if (apiKey) headers["x-goog-api-key"] = apiKey;
+		const res = await fetch(listUrl, { headers });
 		if (!res.ok) throw new Error(`Gemini API returned ${res.status}`);
 		const data = await res.json();
 
