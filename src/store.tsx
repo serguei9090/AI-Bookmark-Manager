@@ -613,6 +613,227 @@ export async function setStorageItem(
 	localStorage.setItem(key, JSON.stringify(value));
 }
 
+export type BulkBookmarkMetadataUpdate = {
+	summary: string;
+	tags: string[];
+};
+
+export type BulkSummarizeProgress = {
+	done: number;
+	total: number;
+};
+
+type StoredBookmarkMetaItem = BookmarkMetaItem & {
+	aiProcessingStartedAt?: number;
+};
+
+export async function persistBulkBookmarkMetadata(
+	updates: ReadonlyMap<string, BulkBookmarkMetadataUpdate>,
+	syncShadow: typeof saveToShadowFolder = saveToShadowFolder,
+): Promise<void> {
+	if (updates.size === 0) return;
+
+	const currentMeta =
+		(await getStorageItem<Record<string, StoredBookmarkMetaItem>>(
+			"bm_metadata_bookmarks",
+		)) ?? {};
+	const nextMeta: Record<string, StoredBookmarkMetaItem> = { ...currentMeta };
+
+	for (const [id, update] of updates) {
+		const existing = nextMeta[id];
+		nextMeta[id] = {
+			...existing,
+			tags: update.tags,
+			summary: update.summary,
+		};
+	}
+
+	await setStorageItem("bm_metadata_bookmarks", nextMeta, syncShadow);
+}
+
+export function applyBulkSummaryUpdates(
+	bookmarks: readonly Bookmark[],
+	updates: ReadonlyMap<string, BulkBookmarkMetadataUpdate>,
+): Bookmark[] {
+	if (updates.size === 0) return [...bookmarks];
+	return bookmarks.map((bm) => {
+		const update = updates.get(bm.id);
+		if (!update) return bm;
+		return {
+			...bm,
+			summary: update.summary,
+			tags: update.tags,
+		};
+	});
+}
+
+function selectBulkSummarizeTargets(
+	bookmarks: readonly Bookmark[],
+	mode: "unsummarized" | "all",
+): Bookmark[] {
+	return bookmarks.filter((b) => {
+		const lowerUrl = b.url?.toLowerCase() ?? "";
+		const isWebLink =
+			lowerUrl.startsWith("http://") || lowerUrl.startsWith("https://");
+		if (!isWebLink) return false;
+
+		if (mode === "unsummarized") {
+			return b.summary === "";
+		}
+		return true;
+	});
+}
+
+async function summarizeSingleBookmarkForBulk(
+	bm: Bookmark,
+	settings: Settings,
+	summarize: typeof summarizeBookmark,
+): Promise<BulkBookmarkMetadataUpdate> {
+	try {
+		const data = await summarize(bm, settings);
+		const newTags =
+			Array.isArray(data.tags) && data.tags.length > 0
+				? Array.from(new Set(data.tags))
+				: ["ai-generated"];
+
+		return {
+			summary: data.summary || "Summary generated successfully.",
+			tags: newTags,
+		};
+	} catch (e) {
+		console.error(`Bulk summarize failed for ${bm.title}:`, e);
+		const errMsg = redactSecrets(
+			e instanceof Error ? e.message : "connection failed",
+		);
+		return {
+			summary: `Failsafe Summary for ${bm.title}: expert reference. (Error: ${errMsg})`,
+			tags: ["failsafe", "ai"],
+		};
+	}
+}
+
+export type RunBulkSummarizeOptions = {
+	mode: "unsummarized" | "all";
+	bookmarks: readonly Bookmark[];
+	folders: readonly Folder[];
+	settings: Settings;
+	isAborted: () => boolean;
+	getLatestBookmarks?: () => readonly Bookmark[];
+	getLatestFolders?: () => readonly Folder[];
+	summarize?: typeof summarizeBookmark;
+	onProgress?: (progress: BulkSummarizeProgress) => void;
+	onBatchApplied?: (
+		nextBookmarks: Bookmark[],
+		batchUpdates: ReadonlyMap<string, BulkBookmarkMetadataUpdate>,
+	) => void;
+	onHistoryCommit?: (
+		description: string,
+		beforeBookmarks: readonly Bookmark[],
+		beforeFolders: readonly Folder[],
+		afterBookmarks: readonly Bookmark[],
+		afterFolders: readonly Folder[],
+	) => void;
+	persistMetadata?: typeof persistBulkBookmarkMetadata;
+	batchSize?: number;
+};
+
+export type RunBulkSummarizeResult = {
+	bookmarks: Bookmark[];
+	updatedCount: number;
+};
+
+export async function runBulkSummarize(
+	options: RunBulkSummarizeOptions,
+): Promise<RunBulkSummarizeResult> {
+	const {
+		mode,
+		bookmarks,
+		folders,
+		settings,
+		isAborted,
+		getLatestBookmarks,
+		getLatestFolders,
+		summarize = summarizeBookmark,
+		onProgress,
+		onBatchApplied,
+		onHistoryCommit,
+		persistMetadata = persistBulkBookmarkMetadata,
+		batchSize = 3,
+	} = options;
+
+	const beforeBookmarks = bookmarks;
+	const beforeFolders = folders;
+	const targetBookmarks = selectBulkSummarizeTargets(beforeBookmarks, mode);
+	const total = targetBookmarks.length;
+	onProgress?.({ done: 0, total });
+
+	if (total === 0) {
+		return { bookmarks: [...beforeBookmarks], updatedCount: 0 };
+	}
+
+	let latestBookmarks: Bookmark[] = [...beforeBookmarks];
+	const allUpdates = new Map<string, BulkBookmarkMetadataUpdate>();
+	let doneCount = 0;
+
+	try {
+		for (let i = 0; i < total; i += batchSize) {
+			if (isAborted()) {
+				break;
+			}
+
+			const batch = targetBookmarks.slice(i, i + batchSize);
+			const batchUpdates = new Map<string, BulkBookmarkMetadataUpdate>();
+
+			await Promise.all(
+				batch.map(async (bm) => {
+					if (isAborted()) return;
+					const update = await summarizeSingleBookmarkForBulk(
+						bm,
+						settings,
+						summarize,
+					);
+					batchUpdates.set(bm.id, update);
+					allUpdates.set(bm.id, update);
+					doneCount += 1;
+					onProgress?.({ done: doneCount, total });
+				}),
+			);
+
+			if (batchUpdates.size > 0) {
+				const baseBookmarks = getLatestBookmarks
+					? getLatestBookmarks()
+					: latestBookmarks;
+				latestBookmarks = applyBulkSummaryUpdates(baseBookmarks, batchUpdates);
+				onBatchApplied?.(latestBookmarks, batchUpdates);
+			}
+		}
+	} finally {
+		if (allUpdates.size > 0) {
+			const finalBaseBookmarks = getLatestBookmarks
+				? getLatestBookmarks()
+				: latestBookmarks;
+			latestBookmarks = applyBulkSummaryUpdates(finalBaseBookmarks, allUpdates);
+			await persistMetadata(allUpdates);
+			const afterFolders = getLatestFolders
+				? getLatestFolders()
+				: beforeFolders;
+			const label = allUpdates.size === 1 ? "bookmark" : "bookmarks";
+			onHistoryCommit?.(
+				`Bulk summarized ${allUpdates.size} ${label}`,
+				beforeBookmarks,
+				beforeFolders,
+				latestBookmarks,
+				afterFolders,
+			);
+		}
+	}
+
+	return {
+		bookmarks: latestBookmarks,
+		updatedCount: allUpdates.size,
+	};
+}
+
 type AppContextType = {
 	bookmarks: Bookmark[];
 	folders: Folder[];
@@ -1497,71 +1718,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 			setIsBulkSummarizing(true);
 			bulkAbortRef.current = false;
 
-			// Filter bookmarks based on mode, ensuring they are web links (http/https)
-			const targetBookmarks = bookmarks.filter((b) => {
-				const isWebLink =
-					b.url &&
-					(b.url.toLowerCase().startsWith("http://") ||
-						b.url.toLowerCase().startsWith("https://"));
-				if (!isWebLink) return false;
+			const beforeBookmarks = bookmarksRef.current;
+			const beforeFolders = foldersRef.current;
 
-				if (mode === "unsummarized") {
-					return b.summary === "";
-				}
-				return true; // all
-			});
-
-			const total = targetBookmarks.length;
-			setBulkProgress({ done: 0, total });
-
-			if (total === 0) {
+			try {
+				await runBulkSummarize({
+					mode,
+					bookmarks: beforeBookmarks,
+					folders: beforeFolders,
+					settings,
+					isAborted: () => bulkAbortRef.current,
+					getLatestBookmarks: () => bookmarksRef.current,
+					getLatestFolders: () => foldersRef.current,
+					onProgress: (progress) => {
+						setBulkProgress(progress);
+					},
+					onBatchApplied: (nextBookmarks) => {
+						bookmarksRef.current = nextBookmarks;
+						setBookmarks(nextBookmarks);
+					},
+					onHistoryCommit: (
+						description,
+						prevBms,
+						prevFols,
+						nextBms,
+						nextFols,
+					) => {
+						pushHistory(description, prevBms, prevFols, nextBms, nextFols);
+					},
+				});
+			} finally {
 				setIsBulkSummarizing(false);
-				return;
 			}
-
-			const batchSize = 3;
-			let doneCount = 0;
-
-			for (let i = 0; i < total; i += batchSize) {
-				if (bulkAbortRef.current) {
-					break;
-				}
-
-				const batch = targetBookmarks.slice(i, i + batchSize);
-
-				await Promise.all(
-					batch.map(async (bm) => {
-						if (bulkAbortRef.current) return;
-						try {
-							const data = await summarizeBookmark(bm, settings);
-							const newTags =
-								Array.isArray(data.tags) && data.tags.length > 0
-									? Array.from(new Set(data.tags))
-									: ["ai-generated"];
-
-							updateBookmark(bm.id, {
-								summary: data.summary || "Summary generated successfully.",
-								tags: newTags,
-							});
-						} catch (e) {
-							console.error(`Bulk summarize failed for ${bm.title}:`, e);
-							const errMsg = redactSecrets(
-								e instanceof Error ? e.message : "connection failed",
-							);
-							updateBookmark(bm.id, {
-								summary: `Failsafe Summary for ${bm.title}: expert reference. (Error: ${errMsg})`,
-								tags: ["failsafe", "ai"],
-							});
-						}
-						doneCount++;
-						setBulkProgress((prev) => ({ ...prev, done: doneCount }));
-					}),
-				);
-			}
-
-			setIsBulkSummarizing(false);
 		},
-		[bookmarks, settings, updateBookmark],
+		[settings, pushHistory],
 	);
 
 	const stopBulkSummarize = useCallback(() => {
