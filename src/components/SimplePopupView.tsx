@@ -29,6 +29,7 @@ import {
 	getSafeHttpUrl,
 	parseDomainName,
 } from "../utils/urlUtils";
+import { ActionMenu, type ActionMenuPosition } from "./ui/ActionMenu";
 import { FormField } from "./ui/FormField";
 import { IconButton } from "./ui/IconButton";
 import { ToggleSwitch } from "./ui/ToggleSwitch";
@@ -48,10 +49,9 @@ export function SimplePopupView() {
 		deleteBookmark,
 	} = useAppContext();
 	const [searchQuery, setSearchQuery] = useState("");
-	const [contextMenu, setContextMenu] = useState<{
-		x: number;
-		y: number;
+	const [openMenu, setOpenMenu] = useState<{
 		bookmarkId: string;
+		position: ActionMenuPosition | null;
 	} | null>(null);
 
 	// Forces a re-render every few seconds so a bookmark stuck mid-"processing"
@@ -62,27 +62,6 @@ export function SimplePopupView() {
 		const timer = setInterval(() => forceTick((t) => t + 1), 5000);
 		return () => clearInterval(timer);
 	}, []);
-
-	// Chrome's native right-click menu (Inspect, extensions, etc.) can't be
-	// extended from a page, so this renders our own to add a Delete action.
-	// Close it on any left-click elsewhere, scroll, or Escape. Right-clicking
-	// a different row doesn't fire "click", so it's handled by that row's own
-	// onContextMenu replacing contextMenu state instead of racing this.
-	useEffect(() => {
-		if (!contextMenu) return;
-		const close = () => setContextMenu(null);
-		const onKeyDown = (e: KeyboardEvent) => {
-			if (e.key === "Escape") close();
-		};
-		window.addEventListener("click", close);
-		window.addEventListener("scroll", close, true);
-		window.addEventListener("keydown", onKeyDown);
-		return () => {
-			window.removeEventListener("click", close);
-			window.removeEventListener("scroll", close, true);
-			window.removeEventListener("keydown", onKeyDown);
-		};
-	}, [contextMenu]);
 	const [showSettings, setShowSettings] = useState(false);
 	const [localProvider, setLocalProvider] = useState<AIProvider>("gemini");
 	const [localUrl, setLocalUrl] = useState("");
@@ -873,12 +852,24 @@ export function SimplePopupView() {
 											key={bm.id}
 											onContextMenu={(e) => {
 												e.preventDefault();
-												const menuWidth = 130;
-												const menuHeight = 40;
-												setContextMenu({
-													x: Math.min(e.clientX, 430 - menuWidth - 8),
-													y: Math.min(e.clientY, 600 - menuHeight - 8),
+												const menuWidth = 140;
+												const menuHeight = 44;
+												const viewportWidth = globalThis.innerWidth ?? 430;
+												const viewportHeight = globalThis.innerHeight ?? 600;
+												const maxX = Math.max(
+													8,
+													Math.min(430, viewportWidth) - menuWidth - 8,
+												);
+												const maxY = Math.max(
+													8,
+													Math.min(600, viewportHeight) - menuHeight - 8,
+												);
+												setOpenMenu({
 													bookmarkId: bm.id,
+													position: {
+														x: Math.max(8, Math.min(e.clientX, maxX)),
+														y: Math.max(8, Math.min(e.clientY, maxY)),
+													},
 												});
 											}}
 											className="w-full flex items-center justify-between gap-3 p-2.5 rounded-xl hover:bg-blue-50/50 dark:hover:bg-blue-900/10 border border-transparent hover:border-blue-100 dark:hover:border-blue-900/30 transition-all group bg-transparent"
@@ -1005,10 +996,48 @@ export function SimplePopupView() {
 												{/* Optional folder indication */}
 												{bm.folderId && (
 													<span className="text-[9px] font-bold bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 px-1.5 py-0.5 rounded-md flex items-center gap-1 shrink-0">
-														<Folder size={8} />
+														<Folder size={8} aria-hidden="true" />
 														{folders.find((f) => f.id === bm.folderId)?.name}
 													</span>
 												)}
+
+												<ActionMenu
+													triggerLabel={`Actions for ${bm.title}`}
+													menuLabel={`Actions for ${bm.title}`}
+													open={openMenu?.bookmarkId === bm.id}
+													position={
+														openMenu?.bookmarkId === bm.id
+															? openMenu.position
+															: null
+													}
+													onOpenChange={(nextOpen) => {
+														if (nextOpen) {
+															setOpenMenu({
+																bookmarkId: bm.id,
+																position: null,
+															});
+														} else if (openMenu?.bookmarkId === bm.id) {
+															setOpenMenu(null);
+														}
+													}}
+													items={[
+														{
+															id: "delete",
+															label: "Delete",
+															icon: <Trash2 size={12} aria-hidden="true" />,
+															variant: "danger",
+															onSelect: () => {
+																if (
+																	globalThis.confirm(
+																		`Delete bookmark "${bm.title}"?`,
+																	)
+																) {
+																	deleteBookmark(bm.id);
+																}
+															},
+														},
+													]}
+												/>
 											</div>
 										</li>
 									);
@@ -1029,37 +1058,6 @@ export function SimplePopupView() {
 					>
 						<LayoutGrid size={12} />
 						<span>Open Full Manager Dashboard</span>
-					</button>
-				</div>
-			)}
-
-			{/* Custom right-click menu for bookmark rows */}
-			{contextMenu && (
-				<div
-					role="menu"
-					className="fixed z-50 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg py-1 min-w-[130px] animate-fade-in"
-					style={{ left: contextMenu.x, top: contextMenu.y }}
-					onContextMenu={(e) => e.preventDefault()}
-				>
-					<button
-						type="button"
-						role="menuitem"
-						onClick={() => {
-							const target = bookmarks.find(
-								(b) => b.id === contextMenu.bookmarkId,
-							);
-							setContextMenu(null);
-							if (
-								target &&
-								globalThis.confirm(`Delete bookmark "${target.title}"?`)
-							) {
-								deleteBookmark(target.id);
-							}
-						}}
-						className="w-full text-left px-3 py-1.5 text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 flex items-center gap-2 cursor-pointer"
-					>
-						<Trash2 size={12} />
-						<span>Delete</span>
 					</button>
 				</div>
 			)}

@@ -62,6 +62,7 @@ export type Settings = {
 };
 
 export type Proposal = {
+	id: string;
 	name: string;
 	promptContext: string;
 };

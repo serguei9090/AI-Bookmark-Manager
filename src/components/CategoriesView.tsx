@@ -172,7 +172,12 @@ export function CategoriesView() {
 			);
 			const proposed = await proposeCategories(webBookmarks, settings);
 			if (proposed && proposed.length > 0) {
-				setProposals(proposed);
+				setProposals(
+					proposed.map((proposal) => ({
+						...proposal,
+						id: proposal.id || crypto.randomUUID(),
+					})),
+				);
 			} else {
 				setProposals(getMockProposals());
 			}
@@ -184,19 +189,22 @@ export function CategoriesView() {
 		}
 	};
 
-	const getMockProposals = () => {
+	const getMockProposals = (): Proposal[] => {
 		return [
 			{
+				id: crypto.randomUUID(),
 				name: "Technology & Hardware",
 				promptContext:
 					"CPUs, cloud infrastructure, specifications, tech hardware sheets.",
 			},
 			{
+				id: crypto.randomUUID(),
 				name: "Learning & Tutorials",
 				promptContext:
 					"Online education resources, coding interactive playgrounds, MDN references.",
 			},
 			{
+				id: crypto.randomUUID(),
 				name: "Social & Communication",
 				promptContext:
 					"Discussion boards, forums, developer communities like StackOverflow.",
@@ -294,19 +302,21 @@ export function CategoriesView() {
 		return `${direct} Items`;
 	};
 
-	// Helper to edit proposal items
+	// Helper to edit proposal items immutably by stable ID
 	const handleEditProposalValue = (
-		index: number,
+		id: string,
 		field: "name" | "promptContext",
 		val: string,
 	) => {
-		const next = [...proposals];
-		next[index][field] = val;
-		setProposals(next);
+		setProposals((prev) =>
+			prev.map((proposal) =>
+				proposal.id === id ? { ...proposal, [field]: val } : proposal,
+			),
+		);
 	};
 
-	const handleRemoveProposalItem = (index: number) => {
-		setProposals((prev) => prev.filter((_, i) => i !== index));
+	const handleRemoveProposalItem = (id: string) => {
+		setProposals((prev) => prev.filter((proposal) => proposal.id !== id));
 	};
 
 	// Recursive category tree node renderer to support nested subfolders at any depth
@@ -622,6 +632,7 @@ export function CategoriesView() {
 						<IconButton
 							ariaLabel="Close AI folder proposals"
 							onClick={() => setProposals([])}
+							title="Dismiss proposals"
 							className="text-gray-400 hover:text-gray-600 cursor-pointer"
 						>
 							<XCircle size={18} />
@@ -629,9 +640,9 @@ export function CategoriesView() {
 					</div>
 
 					<div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-						{proposals.map((prop, idx) => (
+						{proposals.map((prop) => (
 							<div
-								key={prop.name}
+								key={prop.id}
 								className="bg-white dark:bg-gray-800 border border-purple-100 dark:border-purple-900/40 p-4 rounded-xl relative group shadow-sm flex flex-col justify-between"
 							>
 								<div>
@@ -640,15 +651,16 @@ export function CategoriesView() {
 											Suggested Folder
 										</span>
 										<IconButton
-											ariaLabel={`Remove proposal ${prop.name}`}
-											onClick={() => handleRemoveProposalItem(idx)}
-											className="text-gray-300 group-hover:text-red-500 hover:bg-gray-100 p-1 rounded-md transition-all cursor-pointer"
+											ariaLabel={`Remove proposal ${prop.name || "untitled"}`}
+											onClick={() => handleRemoveProposalItem(prop.id)}
+											title="Remove proposal"
+											className="text-gray-300 group-hover:text-red-500 focus-visible:text-red-500 hover:bg-gray-100 p-1 rounded-md transition-all cursor-pointer"
 										>
 											<Trash size={12} />
 										</IconButton>
 									</div>
 									<FormField
-										label={`Suggested folder name for ${prop.name}`}
+										label={`Suggested folder name for ${prop.name || "untitled"}`}
 										srOnly
 									>
 										{(propNameId) => (
@@ -657,14 +669,18 @@ export function CategoriesView() {
 												type="text"
 												value={prop.name}
 												onChange={(e) =>
-													handleEditProposalValue(idx, "name", e.target.value)
+													handleEditProposalValue(
+														prop.id,
+														"name",
+														e.target.value,
+													)
 												}
 												className="font-bold text-gray-950 dark:text-white border-b border-gray-200 dark:border-gray-700 pb-1 mb-2 bg-transparent focus:border-purple-500 focus:outline-none w-full text-sm"
 											/>
 										)}
 									</FormField>
 									<FormField
-										label={`AI prompt context for ${prop.name}`}
+										label={`AI prompt context for ${prop.name || "suggested folder"}`}
 										srOnly
 									>
 										{(propContextId) => (
@@ -674,7 +690,7 @@ export function CategoriesView() {
 												value={prop.promptContext}
 												onChange={(e) =>
 													handleEditProposalValue(
-														idx,
+														prop.id,
 														"promptContext",
 														e.target.value,
 													)
