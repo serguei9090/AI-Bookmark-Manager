@@ -11,13 +11,16 @@ import {
 	saveToShadowFolder,
 } from "./services/syncStorage";
 import {
+	type BulkBookmarkMetadataUpdate,
 	CHROME_API_BATCH_SIZE,
 	injectPresetDataIntoChrome,
+	persistBulkBookmarkMetadata,
 	revertChromeBookmarksTree,
+	runBulkSummarize,
 	runInBatches,
 	setStorageItem,
 } from "./store";
-import type { Bookmark, Folder } from "./types";
+import type { Bookmark, Folder, Settings } from "./types";
 
 const PROTECTED_ROOT_IDS = new Set(["0", "1", "2", "3"]);
 const SHADOW_FOLDER_NAME = "_AI_Bookmark_Manager_Metadata";
@@ -32,6 +35,7 @@ interface MockNode {
 }
 
 interface MockChromeStats {
+	getTreeCalls: number;
 	createCalls: number;
 	updateCalls: number;
 	moveCalls: number;
@@ -95,6 +99,7 @@ function createMockChromeEnv(latencyMs: number): MockChromeEnv {
 
 	const storage: Record<string, unknown> = {};
 	const stats: MockChromeStats = {
+		getTreeCalls: 0,
 		createCalls: 0,
 		updateCalls: 0,
 		moveCalls: 0,
@@ -206,6 +211,7 @@ function createMockChromeEnv(latencyMs: number): MockChromeEnv {
 		bookmarks: {
 			getTree(cb: (tree: chrome.bookmarks.BookmarkTreeNode[]) => void) {
 				scheduleIpc(() => {
+					stats.getTreeCalls += 1;
 					cb([cloneSubtree(root)]);
 				});
 			},
@@ -941,5 +947,436 @@ describe("setStorageItem", () => {
 		assert.equal(shadowCalls.length, 1);
 		assert.deepEqual(shadowCalls[0].bookmarks, existingBookmarksMeta);
 		assert.deepEqual(shadowCalls[0].folders, updatedFoldersMeta);
+	});
+});
+
+function createTestSettings(): Settings {
+	return {
+		provider: "gemini",
+		model: "gemini-3.5-flash",
+		customUrl: "",
+		apiKey: "",
+		systemPrompt: "Test prompt",
+		darkMode: false,
+		temperature: 0.7,
+		maxTokens: 0,
+		viewMode: "dashboard",
+		geminiUrl: "",
+		geminiApiKey: "",
+		openaiUrl: "",
+		openaiApiKey: "",
+		ollamaUrl: "",
+		ollamaApiKey: "",
+		lmstudioUrl: "",
+		lmstudioApiKey: "",
+		customApiKey: "",
+		maxHistoryEntries: 10,
+		autoOrganizeEnabled: false,
+		monitoredFolderId: "",
+		apiRequestsPerMinute: 15,
+	};
+}
+
+function createTestBookmark(
+	id: string,
+	overrides: Partial<Bookmark> = {},
+): Bookmark {
+	return {
+		id,
+		title: `Bookmark ${id}`,
+		url: `https://example.com/${id}`,
+		folderId: "1",
+		tags: [],
+		summary: "",
+		dateAdded: 1700000000000,
+		...overrides,
+	};
+}
+
+describe("persistBulkBookmarkMetadata and runBulkSummarize", () => {
+	it("writes bm_metadata_bookmarks once, makes zero getTree calls, commits one history entry, and updates state per batch of 3", async () => {
+		const env = createMockChromeEnv(0);
+		const folders: Folder[] = [
+			{ id: "1", parentId: null, name: "Bookmarks Bar", promptContext: "" },
+		];
+		const initialBookmarks: Bookmark[] = [
+			createTestBookmark("bm-1", {
+				manuallyAssigned: true,
+				ignoredDead: false,
+			}),
+			createTestBookmark("bm-2"),
+			createTestBookmark("bm-3"),
+			createTestBookmark("bm-4"),
+			createTestBookmark("bm-5"),
+			createTestBookmark("bm-6", { summary: "Already summarized" }),
+			createTestBookmark("bm-7", { url: "chrome://extensions" }),
+		];
+
+		env.storage.bm_metadata_bookmarks = {
+			"bm-1": {
+				tags: ["existing"],
+				summary: "",
+				manuallyAssigned: true,
+				ignoredDead: true,
+				aiFailed: true,
+				aiError: "prior error",
+			},
+			"bm-untouched": {
+				tags: ["keep"],
+				summary: "Keep me",
+				manuallyAssigned: true,
+			},
+		};
+		env.storage.bm_metadata_folders = {
+			"1": { promptContext: "Root context" },
+		};
+
+		const shadowCalls: Array<{
+			bookmarks: Record<string, BookmarkMetaItem>;
+			folders: Record<string, FolderMetaItem>;
+		}> = [];
+		const spySyncShadow = async (
+			bmsMeta: Record<string, BookmarkMetaItem>,
+			folsMeta: Record<string, FolderMetaItem>,
+		): Promise<boolean> => {
+			shadowCalls.push({ bookmarks: bmsMeta, folders: folsMeta });
+			return true;
+		};
+
+		let stateBookmarks = initialBookmarks;
+		const batchAppliedCounts: number[] = [];
+		const progressUpdates: Array<{ done: number; total: number }> = [];
+		const historyCommits: Array<{
+			description: string;
+			beforeCount: number;
+			afterSummarizedCount: number;
+		}> = [];
+
+		let inFlight = 0;
+		let maxInFlight = 0;
+
+		await withMockChrome(env, async () => {
+			await runBulkSummarize({
+				mode: "unsummarized",
+				bookmarks: stateBookmarks,
+				folders,
+				settings: createTestSettings(),
+				isAborted: () => false,
+				getLatestBookmarks: () => stateBookmarks,
+				getLatestFolders: () => folders,
+				summarize: async (bm) => {
+					inFlight += 1;
+					maxInFlight = Math.max(maxInFlight, inFlight);
+					await new Promise((resolve) => setTimeout(resolve, 5));
+					inFlight -= 1;
+					return {
+						summary: `Summary for ${bm.id}`,
+						tags: ["ai", bm.id, "ai"],
+					};
+				},
+				onProgress: (progress) => {
+					progressUpdates.push(progress);
+				},
+				onBatchApplied: (nextBookmarks, batchUpdates) => {
+					stateBookmarks = nextBookmarks;
+					batchAppliedCounts.push(batchUpdates.size);
+				},
+				onHistoryCommit: (description, beforeBms, _beforeFols, afterBms) => {
+					historyCommits.push({
+						description,
+						beforeCount: beforeBms.length,
+						afterSummarizedCount: afterBms.filter((b) => b.summary !== "")
+							.length,
+					});
+				},
+				persistMetadata: (updates) =>
+					persistBulkBookmarkMetadata(updates, spySyncShadow),
+			});
+		});
+
+		// Exactly 1 read + 1 write of bm_metadata_bookmarks, 0 tree reloads, 1 shadow sync
+		assert.equal(env.stats.storageGetCounts.get("bm_metadata_bookmarks"), 1);
+		assert.equal(env.stats.storageSetCounts.get("bm_metadata_bookmarks"), 1);
+		assert.equal(env.stats.getTreeCalls, 0);
+		assert.equal(shadowCalls.length, 1);
+
+		// Batch concurrency of 3 across 5 targets (3 + 2)
+		assert.equal(maxInFlight, 3);
+		assert.deepEqual(batchAppliedCounts, [3, 2]);
+		assert.deepEqual(progressUpdates[0], { done: 0, total: 5 });
+		assert.deepEqual(progressUpdates.at(-1), { done: 5, total: 5 });
+
+		// Exactly 1 history commit
+		assert.equal(historyCommits.length, 1);
+		assert.equal(historyCommits[0].description, "Bulk summarized 5 bookmarks");
+		assert.equal(historyCommits[0].afterSummarizedCount, 6);
+
+		// Preserves existing metadata fields and untouched entries
+		const persistedMeta = env.storage.bm_metadata_bookmarks as Record<
+			string,
+			BookmarkMetaItem
+		>;
+		assert.deepEqual(persistedMeta["bm-1"], {
+			tags: ["ai", "bm-1"],
+			summary: "Summary for bm-1",
+			manuallyAssigned: true,
+			ignoredDead: true,
+			aiFailed: true,
+			aiError: "prior error",
+		});
+		assert.deepEqual(persistedMeta["bm-5"], {
+			tags: ["ai", "bm-5"],
+			summary: "Summary for bm-5",
+		});
+		assert.deepEqual(persistedMeta["bm-untouched"], {
+			tags: ["keep"],
+			summary: "Keep me",
+			manuallyAssigned: true,
+		});
+		// Already summarized and chrome:// bookmarks were not modified
+		assert.equal(persistedMeta["bm-6"], undefined);
+		assert.equal(persistedMeta["bm-7"], undefined);
+	});
+
+	it("records failsafe summary and preserves sibling updates and metadata fields when one bookmark fails", async () => {
+		const env = createMockChromeEnv(0);
+		const folders: Folder[] = [
+			{ id: "1", parentId: null, name: "Bookmarks Bar", promptContext: "" },
+		];
+		const initialBookmarks: Bookmark[] = [
+			createTestBookmark("bm-ok-1"),
+			createTestBookmark("bm-fail", {
+				manuallyAssigned: true,
+				ignoredDead: true,
+				aiFailed: true,
+				aiError: "previous error",
+			}),
+			createTestBookmark("bm-ok-2"),
+		];
+		env.storage.bm_metadata_bookmarks = {
+			"bm-fail": {
+				tags: ["old"],
+				summary: "",
+				manuallyAssigned: true,
+				ignoredDead: true,
+				aiFailed: true,
+				aiError: "previous error",
+			},
+		};
+
+		let stateBookmarks = initialBookmarks;
+		const spySyncShadow = async () => true;
+
+		await withMockChrome(env, async () => {
+			await runBulkSummarize({
+				mode: "unsummarized",
+				bookmarks: stateBookmarks,
+				folders,
+				settings: createTestSettings(),
+				isAborted: () => false,
+				getLatestBookmarks: () => stateBookmarks,
+				summarize: async (bm) => {
+					if (bm.id === "bm-fail") {
+						throw new Error("API failed with Bearer sk-1234567890abcdefghij");
+					}
+					return { summary: `Good summary for ${bm.id}`, tags: ["tech"] };
+				},
+				onBatchApplied: (nextBookmarks) => {
+					stateBookmarks = nextBookmarks;
+				},
+				persistMetadata: (updates) =>
+					persistBulkBookmarkMetadata(updates, spySyncShadow),
+			});
+		});
+
+		assert.equal(env.stats.storageSetCounts.get("bm_metadata_bookmarks"), 1);
+		assert.equal(env.stats.getTreeCalls, 0);
+
+		const persistedMeta = env.storage.bm_metadata_bookmarks as Record<
+			string,
+			BookmarkMetaItem
+		>;
+		assert.deepEqual(persistedMeta["bm-ok-1"], {
+			summary: "Good summary for bm-ok-1",
+			tags: ["tech"],
+		});
+		assert.deepEqual(persistedMeta["bm-ok-2"], {
+			summary: "Good summary for bm-ok-2",
+			tags: ["tech"],
+		});
+		assert.ok(
+			persistedMeta["bm-fail"].summary?.startsWith(
+				"Failsafe Summary for Bookmark bm-fail: expert reference. (Error:",
+			),
+		);
+		assert.ok(
+			!persistedMeta["bm-fail"].summary?.includes("sk-1234567890abcdefghij"),
+			"Secret token must be redacted from failsafe error summary",
+		);
+		assert.deepEqual(persistedMeta["bm-fail"].tags, ["failsafe", "ai"]);
+		assert.equal(persistedMeta["bm-fail"].manuallyAssigned, true);
+		assert.equal(persistedMeta["bm-fail"].ignoredDead, true);
+		assert.equal(persistedMeta["bm-fail"].aiFailed, true);
+		assert.equal(persistedMeta["bm-fail"].aiError, "previous error");
+
+		// In-memory state also preserves flags
+		const failedStateBm = stateBookmarks.find((b) => b.id === "bm-fail");
+		assert.equal(failedStateBm?.manuallyAssigned, true);
+		assert.equal(failedStateBm?.ignoredDead, true);
+		assert.equal(failedStateBm?.aiFailed, true);
+		assert.equal(failedStateBm?.aiError, "previous error");
+	});
+
+	it("persists partial progress on cancel and skips writes when canceled before any completion", async () => {
+		const env = createMockChromeEnv(0);
+		const folders: Folder[] = [
+			{ id: "1", parentId: null, name: "Bookmarks Bar", promptContext: "" },
+		];
+		const bookmarks: Bookmark[] = [
+			createTestBookmark("bm-1"),
+			createTestBookmark("bm-2"),
+			createTestBookmark("bm-3"),
+			createTestBookmark("bm-4"),
+			createTestBookmark("bm-5"),
+			createTestBookmark("bm-6"),
+		];
+		const spySyncShadow = async () => true;
+
+		// Case 1: Cancel after first batch completes (3 of 6)
+		let aborted = false;
+		let historyCount = 0;
+		await withMockChrome(env, async () => {
+			const result = await runBulkSummarize({
+				mode: "unsummarized",
+				bookmarks,
+				folders,
+				settings: createTestSettings(),
+				isAborted: () => aborted,
+				summarize: async (bm) => ({
+					summary: `Summary ${bm.id}`,
+					tags: ["batch"],
+				}),
+				onBatchApplied: () => {
+					// Cancel immediately after first batch completes
+					aborted = true;
+				},
+				onHistoryCommit: () => {
+					historyCount += 1;
+				},
+				persistMetadata: (updates) =>
+					persistBulkBookmarkMetadata(updates, spySyncShadow),
+			});
+			assert.equal(result.updatedCount, 3);
+		});
+
+		assert.equal(env.stats.storageSetCounts.get("bm_metadata_bookmarks"), 1);
+		assert.equal(env.stats.getTreeCalls, 0);
+		assert.equal(historyCount, 1);
+		const persisted = env.storage.bm_metadata_bookmarks as Record<
+			string,
+			BookmarkMetaItem
+		>;
+		assert.deepEqual(Object.keys(persisted).sort(), ["bm-1", "bm-2", "bm-3"]);
+
+		// Case 2: Already aborted before any bookmark completes -> zero writes, zero history
+		const envEmpty = createMockChromeEnv(0);
+		let emptyHistoryCount = 0;
+		await withMockChrome(envEmpty, async () => {
+			const result = await runBulkSummarize({
+				mode: "unsummarized",
+				bookmarks,
+				folders,
+				settings: createTestSettings(),
+				isAborted: () => true,
+				summarize: async () => {
+					throw new Error("Should not be called when aborted");
+				},
+				onHistoryCommit: () => {
+					emptyHistoryCount += 1;
+				},
+				persistMetadata: (updates) =>
+					persistBulkBookmarkMetadata(updates, spySyncShadow),
+			});
+			assert.equal(result.updatedCount, 0);
+		});
+
+		assert.equal(
+			envEmpty.stats.storageGetCounts.get("bm_metadata_bookmarks"),
+			undefined,
+		);
+		assert.equal(
+			envEmpty.stats.storageSetCounts.get("bm_metadata_bookmarks"),
+			undefined,
+		);
+		assert.equal(emptyHistoryCount, 0);
+	});
+
+	it("persists completed bookmarks in finally even if an unexpected error interrupts the run", async () => {
+		const env = createMockChromeEnv(0);
+		const folders: Folder[] = [
+			{ id: "1", parentId: null, name: "Bookmarks Bar", promptContext: "" },
+		];
+		const bookmarks: Bookmark[] = [
+			createTestBookmark("bm-1"),
+			createTestBookmark("bm-2"),
+			createTestBookmark("bm-3"),
+			createTestBookmark("bm-4"),
+		];
+		const spySyncShadow = async () => true;
+		let batchNumber = 0;
+		let historyCommits = 0;
+
+		await withMockChrome(env, async () => {
+			await assert.rejects(
+				() =>
+					runBulkSummarize({
+						mode: "unsummarized",
+						bookmarks,
+						folders,
+						settings: createTestSettings(),
+						isAborted: () => false,
+						summarize: async (bm) => ({
+							summary: `Summary ${bm.id}`,
+							tags: ["ok"],
+						}),
+						onBatchApplied: () => {
+							batchNumber += 1;
+							if (batchNumber === 1) {
+								throw new Error("Unexpected UI state error");
+							}
+						},
+						onHistoryCommit: () => {
+							historyCommits += 1;
+						},
+						persistMetadata: (updates) =>
+							persistBulkBookmarkMetadata(updates, spySyncShadow),
+					}),
+				/Unexpected UI state error/,
+			);
+		});
+
+		assert.equal(env.stats.storageSetCounts.get("bm_metadata_bookmarks"), 1);
+		assert.equal(historyCommits, 1);
+		const persisted = env.storage.bm_metadata_bookmarks as Record<
+			string,
+			BookmarkMetaItem
+		>;
+		assert.deepEqual(Object.keys(persisted).sort(), ["bm-1", "bm-2", "bm-3"]);
+	});
+
+	it("persistBulkBookmarkMetadata is a no-op for an empty update map", async () => {
+		const env = createMockChromeEnv(0);
+		const emptyUpdates = new Map<string, BulkBookmarkMetadataUpdate>();
+		await withMockChrome(env, () =>
+			persistBulkBookmarkMetadata(emptyUpdates, async () => true),
+		);
+		assert.equal(
+			env.stats.storageGetCounts.get("bm_metadata_bookmarks"),
+			undefined,
+		);
+		assert.equal(
+			env.stats.storageSetCounts.get("bm_metadata_bookmarks"),
+			undefined,
+		);
 	});
 });
