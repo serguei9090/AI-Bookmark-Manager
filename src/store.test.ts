@@ -13,9 +13,11 @@ import {
 import {
 	type BulkBookmarkMetadataUpdate,
 	CHROME_API_BATCH_SIZE,
+	createFoldersInChromeBatch,
 	injectPresetDataIntoChrome,
 	persistBulkBookmarkMetadata,
 	revertChromeBookmarksTree,
+	runBatchAddFolders,
 	runBulkSummarize,
 	runInBatches,
 	setStorageItem,
@@ -1378,5 +1380,449 @@ describe("persistBulkBookmarkMetadata and runBulkSummarize", () => {
 			env.stats.storageSetCounts.get("bm_metadata_bookmarks"),
 			undefined,
 		);
+	});
+});
+
+describe("createFoldersInChromeBatch and runBatchAddFolders", () => {
+	it("creates nested folders parent-before-child with bounded concurrency and a single metadata write", async () => {
+		const env = createMockChromeEnv(2);
+		const existingParent = env.seedFolder("1", "Existing Root", "50");
+		env.storage.bm_metadata_folders = {
+			[existingParent.id]: { promptContext: "Keep existing" },
+		};
+
+		// Provide folders intentionally out of order (grandchildren -> children -> roots)
+		const foldersToCreate: Folder[] = [
+			makeFolder("ai-gc-1", {
+				parentId: "ai-child-1",
+				name: "Grandchild 1",
+				promptContext: "GC 1 ctx",
+			}),
+			makeFolder("ai-gc-2", {
+				parentId: "ai-child-2",
+				name: "Grandchild 2",
+				promptContext: "GC 2 ctx",
+			}),
+			makeFolder("ai-child-1", {
+				parentId: "ai-root-1",
+				name: "Child 1",
+				promptContext: "Child 1 ctx",
+			}),
+			makeFolder("ai-child-2", {
+				parentId: "ai-root-1",
+				name: "Child 2",
+				promptContext: "Child 2 ctx",
+			}),
+			makeFolder("ai-root-1", {
+				parentId: existingParent.id,
+				name: "Root 1",
+				promptContext: "Root 1 ctx",
+			}),
+			makeFolder("ai-root-2", {
+				parentId: null,
+				name: "Root 2",
+				promptContext: "Root 2 ctx",
+			}),
+			makeFolder("ai-root-3", {
+				parentId: null,
+				name: "Root 3",
+				promptContext: "Root 3 ctx",
+			}),
+			makeFolder("ai-root-4", {
+				parentId: null,
+				name: "Root 4",
+				promptContext: "Root 4 ctx",
+			}),
+		];
+
+		const batchSize = 2;
+		const idMap = await withMockChrome(env, () =>
+			createFoldersInChromeBatch(foldersToCreate, batchSize),
+		);
+
+		assert.equal(env.stats.createCalls, foldersToCreate.length);
+		assert.ok(
+			env.stats.maxConcurrentOps <= batchSize,
+			`Expected maxConcurrentOps <= ${batchSize}, got ${env.stats.maxConcurrentOps}`,
+		);
+		assert.equal(env.stats.storageSetCounts.get("bm_metadata_folders"), 1);
+
+		// Verify parent-child hierarchy in Chrome
+		const root1Node = env.getNode(idMap["ai-root-1"]);
+		const child1Node = env.getNode(idMap["ai-child-1"]);
+		const child2Node = env.getNode(idMap["ai-child-2"]);
+		const gc1Node = env.getNode(idMap["ai-gc-1"]);
+		const gc2Node = env.getNode(idMap["ai-gc-2"]);
+		const root2Node = env.getNode(idMap["ai-root-2"]);
+
+		assert.equal(root1Node?.parentId, existingParent.id);
+		assert.equal(child1Node?.parentId, idMap["ai-root-1"]);
+		assert.equal(child2Node?.parentId, idMap["ai-root-1"]);
+		assert.equal(gc1Node?.parentId, idMap["ai-child-1"]);
+		assert.equal(gc2Node?.parentId, idMap["ai-child-2"]);
+		assert.equal(root2Node?.parentId, "1");
+
+		// Verify existing metadata preserved and all new metadata written once
+		const meta = env.storage.bm_metadata_folders as Record<
+			string,
+			FolderMetaItem
+		>;
+		assert.equal(meta[existingParent.id]?.promptContext, "Keep existing");
+		assert.equal(meta[idMap["ai-gc-1"]]?.promptContext, "GC 1 ctx");
+		assert.equal(meta[idMap["ai-root-1"]]?.promptContext, "Root 1 ctx");
+	});
+
+	it("handles partial Chrome creation failure gracefully and maps failed IDs to empty string", async () => {
+		const env = createMockChromeEnv(0);
+		const originalCreate = env.chrome.bookmarks.create.bind(
+			env.chrome.bookmarks,
+		);
+		const originalConsoleError = console.error;
+		const loggedErrors: unknown[][] = [];
+
+		env.chrome.bookmarks.create = ((
+			details: chrome.bookmarks.CreateDetails,
+			cb?: (result: chrome.bookmarks.BookmarkTreeNode) => void,
+		) => {
+			if (details.title === "Fail Folder") {
+				(
+					env.chrome.runtime as { lastError?: chrome.runtime.LastError }
+				).lastError = { message: "Simulated Chrome create error" };
+				queueMicrotask(() => {
+					cb?.(undefined as unknown as chrome.bookmarks.BookmarkTreeNode);
+					(
+						env.chrome.runtime as { lastError?: chrome.runtime.LastError }
+					).lastError = undefined;
+				});
+				return;
+			}
+			originalCreate(details, cb);
+		}) as typeof chrome.bookmarks.create;
+
+		console.error = (...args: unknown[]) => {
+			loggedErrors.push(args);
+		};
+
+		try {
+			const foldersToCreate: Folder[] = [
+				makeFolder("ai-fail", { parentId: null, name: "Fail Folder" }),
+				makeFolder("ai-child-of-fail", {
+					parentId: "ai-fail",
+					name: "Child Of Failed",
+				}),
+				makeFolder("ai-ok", { parentId: null, name: "Ok Folder" }),
+			];
+
+			const idMap = await withMockChrome(env, () =>
+				createFoldersInChromeBatch(foldersToCreate),
+			);
+
+			assert.equal(idMap["ai-fail"], "");
+			assert.ok(idMap["ai-ok"].length > 0);
+			assert.ok(idMap["ai-child-of-fail"].length > 0);
+			// Child of failed parent falls back to Bookmarks Bar ("1")
+			assert.equal(env.getNode(idMap["ai-child-of-fail"])?.parentId, "1");
+			assert.equal(env.stats.storageSetCounts.get("bm_metadata_folders"), 1);
+			assert.equal(loggedErrors.length, 1);
+
+			const meta = env.storage.bm_metadata_folders as Record<
+				string,
+				FolderMetaItem
+			>;
+			assert.equal(Object.keys(meta).length, 2);
+			assert.ok(meta[idMap["ai-ok"]]);
+			assert.ok(meta[idMap["ai-child-of-fail"]]);
+		} finally {
+			console.error = originalConsoleError;
+		}
+	});
+
+	it("breaks cyclic parent references cleanly and falls back to Bookmarks Bar", async () => {
+		const env = createMockChromeEnv(0);
+		const foldersToCreate: Folder[] = [
+			makeFolder("cycle-a", { parentId: "cycle-b", name: "Cycle A" }),
+			makeFolder("cycle-b", { parentId: "cycle-a", name: "Cycle B" }),
+		];
+
+		const idMap = await withMockChrome(env, () =>
+			createFoldersInChromeBatch(foldersToCreate),
+		);
+
+		assert.ok(idMap["cycle-a"].length > 0);
+		assert.ok(idMap["cycle-b"].length > 0);
+		assert.equal(env.getNode(idMap["cycle-a"])?.parentId, "1");
+		assert.equal(env.getNode(idMap["cycle-b"])?.parentId, idMap["cycle-a"]);
+		assert.equal(env.stats.storageSetCounts.get("bm_metadata_folders"), 1);
+	});
+
+	it("performs exact work counts (1 metadata write, 1 loadData reload, 1 history commit) for K = 15 nested folders", async () => {
+		const env = createMockChromeEnv(0);
+
+		// Build 15 nested folders: 3 top-level roots, each with 2 children, each child with 1 grandchild, plus 3 extra siblings
+		const foldersToCreate: Folder[] = [];
+		for (let r = 0; r < 3; r++) {
+			const rootId = `ai-r-${r}`;
+			foldersToCreate.push(
+				makeFolder(rootId, { parentId: null, name: `Root ${r}` }),
+			);
+			for (let c = 0; c < 2; c++) {
+				const childId = `ai-r-${r}-c-${c}`;
+				foldersToCreate.push(
+					makeFolder(childId, { parentId: rootId, name: `Child ${r}-${c}` }),
+				);
+				foldersToCreate.push(
+					makeFolder(`ai-r-${r}-c-${c}-g`, {
+						parentId: childId,
+						name: `Grandchild ${r}-${c}`,
+					}),
+				);
+			}
+		}
+		assert.equal(foldersToCreate.length, 15);
+
+		const reconcilingTransitions: boolean[] = [];
+		let loadDataCalls = 0;
+		const historyCommits: Array<{
+			description: string;
+			beforeCount: number;
+			afterCount: number;
+		}> = [];
+
+		const idMap = await withMockChrome(env, () =>
+			runBatchAddFolders({
+				foldersToCreate,
+				description: "Created 15 AI blueprint folders",
+				isExtensionEnv: true,
+				getBookmarks: () => [],
+				getFolders: () => [],
+				setReconciling: (value) => {
+					reconcilingTransitions.push(value);
+				},
+				loadData: async () => {
+					loadDataCalls += 1;
+					const tree = await new Promise<chrome.bookmarks.BookmarkTreeNode[]>(
+						(resolve) => env.chrome.bookmarks.getTree(resolve),
+					);
+					assert.ok(tree.length > 0);
+					const loadedFolders = env.getAllUserFolders().map((node) => ({
+						id: node.id,
+						parentId: node.parentId ?? null,
+						name: node.title,
+						promptContext: "",
+					}));
+					return { bookmarks: [], folders: loadedFolders };
+				},
+				setFoldersState: () => {},
+				pushHistory: (description, _bBms, bFols, _aBms, aFols) => {
+					historyCommits.push({
+						description,
+						beforeCount: bFols.length,
+						afterCount: aFols.length,
+					});
+				},
+			}),
+		);
+
+		assert.equal(Object.keys(idMap).length, 15);
+		assert.equal(Object.values(idMap).filter(Boolean).length, 15);
+		assert.equal(env.stats.createCalls, 15);
+		assert.equal(env.stats.storageSetCounts.get("bm_metadata_folders"), 1);
+		assert.equal(loadDataCalls, 1);
+		assert.equal(env.stats.getTreeCalls, 1);
+		assert.equal(historyCommits.length, 1);
+		assert.equal(
+			historyCommits[0].description,
+			"Created 15 AI blueprint folders",
+		);
+		assert.equal(historyCommits[0].beforeCount, 0);
+		assert.equal(historyCommits[0].afterCount, 15);
+		assert.deepEqual(reconcilingTransitions, [true, false]);
+	});
+
+	it("skips loadData and pushHistory when zero folders succeed and always resets isReconciling", async () => {
+		const env = createMockChromeEnv(0);
+		const originalConsoleError = console.error;
+		env.chrome.bookmarks.create = ((
+			_details: chrome.bookmarks.CreateDetails,
+			cb?: (result: chrome.bookmarks.BookmarkTreeNode) => void,
+		) => {
+			queueMicrotask(() => {
+				cb?.(undefined as unknown as chrome.bookmarks.BookmarkTreeNode);
+			});
+		}) as typeof chrome.bookmarks.create;
+		console.error = () => {};
+
+		const reconcilingTransitions: boolean[] = [];
+		let loadDataCalls = 0;
+		let historyCommits = 0;
+
+		try {
+			const idMap = await withMockChrome(env, () =>
+				runBatchAddFolders({
+					foldersToCreate: [makeFolder("ai-1", { name: "Will Fail" })],
+					isExtensionEnv: true,
+					getBookmarks: () => [],
+					getFolders: () => [],
+					setReconciling: (value) => {
+						reconcilingTransitions.push(value);
+					},
+					loadData: async () => {
+						loadDataCalls += 1;
+						return { bookmarks: [], folders: [] };
+					},
+					setFoldersState: () => {},
+					pushHistory: () => {
+						historyCommits += 1;
+					},
+				}),
+			);
+
+			assert.deepEqual(idMap, { "ai-1": "" });
+			assert.equal(loadDataCalls, 0);
+			assert.equal(historyCommits, 0);
+			assert.equal(
+				env.stats.storageSetCounts.get("bm_metadata_folders"),
+				undefined,
+			);
+			assert.deepEqual(reconcilingTransitions, [true, false]);
+		} finally {
+			console.error = originalConsoleError;
+		}
+	});
+
+	it("is a complete no-op when foldersToCreate is empty and resets isReconciling on loadData error", async () => {
+		const env = createMockChromeEnv(0);
+		let reconcilingCalls = 0;
+		let loadDataCalls = 0;
+		let historyCommits = 0;
+
+		const emptyResult = await withMockChrome(env, () =>
+			runBatchAddFolders({
+				foldersToCreate: [],
+				isExtensionEnv: true,
+				getBookmarks: () => [],
+				getFolders: () => [],
+				setReconciling: () => {
+					reconcilingCalls += 1;
+				},
+				loadData: async () => {
+					loadDataCalls += 1;
+					return { bookmarks: [], folders: [] };
+				},
+				setFoldersState: () => {},
+				pushHistory: () => {
+					historyCommits += 1;
+				},
+			}),
+		);
+
+		assert.deepEqual(emptyResult, {});
+		assert.equal(reconcilingCalls, 0);
+		assert.equal(loadDataCalls, 0);
+		assert.equal(historyCommits, 0);
+		assert.equal(env.stats.createCalls, 0);
+
+		const transitions: boolean[] = [];
+		await withMockChrome(env, async () => {
+			await assert.rejects(
+				() =>
+					runBatchAddFolders({
+						foldersToCreate: [makeFolder("ai-err", { name: "Trigger Error" })],
+						isExtensionEnv: true,
+						getBookmarks: () => [],
+						getFolders: () => [],
+						setReconciling: (value) => {
+							transitions.push(value);
+						},
+						loadData: async () => {
+							throw new Error("Simulated reload failure");
+						},
+						setFoldersState: () => {},
+						pushHistory: () => {},
+					}),
+				/Simulated reload failure/,
+			);
+		});
+		assert.deepEqual(transitions, [true, false]);
+	});
+
+	it("creates nested folders in non-extension sandbox mode with one state update, history commit, and storage write", async () => {
+		const storageMap = new Map<string, string>();
+		let setItemCount = 0;
+		const globalObj = globalThis as { localStorage?: Storage };
+		const previousLocalStorage = globalObj.localStorage;
+		globalObj.localStorage = {
+			get length() {
+				return storageMap.size;
+			},
+			clear: () => storageMap.clear(),
+			getItem: (key: string) => storageMap.get(key) ?? null,
+			key: (index: number) => Array.from(storageMap.keys())[index] ?? null,
+			removeItem: (key: string) => {
+				storageMap.delete(key);
+			},
+			setItem: (key: string, value: string) => {
+				if (key === "bm_metadata_folders") {
+					setItemCount += 1;
+				}
+				storageMap.set(key, value);
+			},
+		};
+
+		try {
+			const existingFolder = makeFolder("real-1", { name: "Existing" });
+			let stateUpdateCalls = 0;
+			let latestFolders: Folder[] = [existingFolder];
+			let historyCommits = 0;
+
+			const idMap = await runBatchAddFolders({
+				foldersToCreate: [
+					makeFolder("ai-child", {
+						parentId: "ai-parent",
+						name: "Sandbox Child",
+						promptContext: "Child ctx",
+					}),
+					makeFolder("ai-parent", {
+						parentId: existingFolder.id,
+						name: "Sandbox Parent",
+						promptContext: "Parent ctx",
+					}),
+				],
+				isExtensionEnv: false,
+				getBookmarks: () => [],
+				getFolders: () => latestFolders,
+				setReconciling: () => {},
+				loadData: async () => ({ bookmarks: [], folders: latestFolders }),
+				setFoldersState: (next) => {
+					stateUpdateCalls += 1;
+					latestFolders = next;
+				},
+				pushHistory: () => {
+					historyCommits += 1;
+				},
+			});
+
+			assert.equal(stateUpdateCalls, 1);
+			assert.equal(historyCommits, 1);
+			assert.equal(setItemCount, 1);
+			assert.equal(latestFolders.length, 3);
+
+			const parentCreated = latestFolders.find(
+				(f) => f.id === idMap["ai-parent"],
+			);
+			const childCreated = latestFolders.find(
+				(f) => f.id === idMap["ai-child"],
+			);
+			assert.equal(parentCreated?.parentId, existingFolder.id);
+			assert.equal(childCreated?.parentId, idMap["ai-parent"]);
+
+			const savedMeta = JSON.parse(
+				storageMap.get("bm_metadata_folders") ?? "{}",
+			) as Record<string, FolderMetaItem>;
+			assert.equal(savedMeta[idMap["ai-parent"]]?.promptContext, "Parent ctx");
+			assert.equal(savedMeta[idMap["ai-child"]]?.promptContext, "Child ctx");
+		} finally {
+			globalObj.localStorage = previousLocalStorage;
+		}
 	});
 });
