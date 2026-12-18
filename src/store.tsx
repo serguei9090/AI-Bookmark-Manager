@@ -1090,6 +1090,82 @@ export async function runBulkSummarize(
 	};
 }
 
+export type BatchBookmarkChromeUpdate = {
+	id: string;
+	title: string;
+	url: string;
+};
+
+export type BatchBookmarkChromeMove = {
+	id: string;
+	parentId: string;
+};
+
+export type BatchBookmarkOperation =
+	| { type: "update"; id: string; title: string; url: string }
+	| { type: "move"; id: string; parentId: string };
+
+export type BatchBookmarkUpdatePlan = {
+	updates: BatchBookmarkChromeUpdate[];
+	moves: BatchBookmarkChromeMove[];
+	operations: BatchBookmarkOperation[];
+	meta: Record<string, BookmarkMetaItem>;
+};
+
+export function computeBatchBookmarkUpdates(
+	prevBookmarks: readonly Bookmark[],
+	newBookmarks: readonly Bookmark[],
+	currentMeta:
+		| Readonly<Record<string, BookmarkMetaItem>>
+		| null
+		| undefined = null,
+): BatchBookmarkUpdatePlan {
+	const prevById = new Map<string, Bookmark>();
+	for (const bm of prevBookmarks) {
+		if (!prevById.has(bm.id)) {
+			prevById.set(bm.id, bm);
+		}
+	}
+
+	const updates: BatchBookmarkChromeUpdate[] = [];
+	const moves: BatchBookmarkChromeMove[] = [];
+	const operations: BatchBookmarkOperation[] = [];
+	const meta: Record<string, BookmarkMetaItem> = { ...(currentMeta ?? {}) };
+
+	for (const newBm of newBookmarks) {
+		const oldBm = prevById.get(newBm.id);
+		if (!oldBm) continue;
+
+		if (newBm.title !== oldBm.title || newBm.url !== oldBm.url) {
+			const update: BatchBookmarkChromeUpdate = {
+				id: newBm.id,
+				title: newBm.title,
+				url: newBm.url,
+			};
+			updates.push(update);
+			operations.push({ type: "update", ...update });
+		}
+
+		if (newBm.folderId !== oldBm.folderId) {
+			const parentId = safeParentId(newBm.folderId);
+			const move: BatchBookmarkChromeMove = { id: newBm.id, parentId };
+			moves.push(move);
+			operations.push({ type: "move", ...move });
+		}
+
+		const existingMeta = meta[newBm.id];
+		meta[newBm.id] = {
+			tags: newBm.tags ?? [],
+			summary: newBm.summary ?? "",
+			manuallyAssigned:
+				newBm.manuallyAssigned ?? existingMeta?.manuallyAssigned ?? false,
+			ignoredDead: newBm.ignoredDead ?? existingMeta?.ignoredDead ?? false,
+		};
+	}
+
+	return { updates, moves, operations, meta };
+}
+
 type AppContextType = {
 	bookmarks: Bookmark[];
 	folders: Folder[];
@@ -2094,44 +2170,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 			getStorageItem<Record<string, BookmarkMetaItem>>(
 				"bm_metadata_bookmarks",
 			).then((currentMeta) => {
-				const meta = currentMeta || {};
-				newBookmarks.forEach((newBm) => {
-					const oldBm = prevBookmarks.find((b) => b.id === newBm.id);
-					if (!oldBm) return;
+				const { operations, meta } = computeBatchBookmarkUpdates(
+					prevBookmarks,
+					newBookmarks,
+					currentMeta,
+				);
 
-					if (newBm.title !== oldBm.title || newBm.url !== oldBm.url) {
+				for (const op of operations) {
+					if (op.type === "update") {
 						promises.push(
 							new Promise<void>((resolve) => {
-								safeBmUpdate(
-									newBm.id,
-									{ title: newBm.title, url: newBm.url },
-									resolve,
-								);
+								safeBmUpdate(op.id, { title: op.title, url: op.url }, resolve);
+							}),
+						);
+					} else {
+						promises.push(
+							new Promise<void>((resolve) => {
+								safeBmMove(op.id, { parentId: op.parentId }, resolve);
 							}),
 						);
 					}
-					if (newBm.folderId !== oldBm.folderId) {
-						const parentId = safeParentId(newBm.folderId);
-						promises.push(
-							new Promise<void>((resolve) => {
-								safeBmMove(newBm.id, { parentId }, resolve);
-							}),
-						);
-					}
-
-					meta[newBm.id] = {
-						tags: newBm.tags || [],
-						summary: newBm.summary || "",
-						manuallyAssigned:
-							newBm.manuallyAssigned !== undefined
-								? newBm.manuallyAssigned
-								: meta[newBm.id]?.manuallyAssigned || false,
-						ignoredDead:
-							newBm.ignoredDead !== undefined
-								? newBm.ignoredDead
-								: meta[newBm.id]?.ignoredDead || false,
-					};
-				});
+				}
 
 				const storagePromise = setStorageItem("bm_metadata_bookmarks", meta);
 				promises.push(storagePromise);

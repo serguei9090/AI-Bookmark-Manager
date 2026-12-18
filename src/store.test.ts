@@ -13,6 +13,7 @@ import {
 import {
 	type BulkBookmarkMetadataUpdate,
 	CHROME_API_BATCH_SIZE,
+	computeBatchBookmarkUpdates,
 	createFoldersInChromeBatch,
 	injectPresetDataIntoChrome,
 	persistBulkBookmarkMetadata,
@@ -1824,5 +1825,267 @@ describe("createFoldersInChromeBatch and runBatchAddFolders", () => {
 		} finally {
 			globalObj.localStorage = previousLocalStorage;
 		}
+	});
+});
+
+describe("computeBatchBookmarkUpdates", () => {
+	it("produces no Chrome updates or moves for unchanged bookmarks while persisting metadata", () => {
+		const prev = [
+			makeBookmark("1", {
+				title: "Docs",
+				url: "https://docs.example.com",
+				folderId: "f-1",
+				tags: ["docs"],
+				summary: "Documentation",
+				manuallyAssigned: true,
+				ignoredDead: false,
+			}),
+		];
+		const next = [{ ...prev[0] }];
+
+		const result = computeBatchBookmarkUpdates(prev, next, {});
+
+		assert.deepEqual(result.updates, []);
+		assert.deepEqual(result.moves, []);
+		assert.deepEqual(result.operations, []);
+		assert.deepEqual(result.meta, {
+			"1": {
+				tags: ["docs"],
+				summary: "Documentation",
+				manuallyAssigned: true,
+				ignoredDead: false,
+			},
+		});
+	});
+
+	it("collects title/URL updates and folder moves in exact per-bookmark order with safeParentId normalization", () => {
+		const prev = [
+			makeBookmark("1", {
+				title: "Old Title",
+				url: "https://example.com/1",
+				folderId: "f-1",
+			}),
+			makeBookmark("2", {
+				title: "Same Title",
+				url: "https://example.com/2",
+				folderId: "f-1",
+			}),
+			makeBookmark("3", {
+				title: "Move to Bar",
+				url: "https://example.com/3",
+				folderId: "f-1",
+			}),
+		];
+		const next = [
+			{
+				...prev[0],
+				title: "New Title",
+				folderId: "f-2",
+			},
+			{
+				...prev[1],
+				url: "https://example.com/2-updated",
+			},
+			{
+				...prev[2],
+				folderId: null,
+			},
+		];
+
+		const result = computeBatchBookmarkUpdates(prev, next, null);
+
+		assert.deepEqual(result.updates, [
+			{ id: "1", title: "New Title", url: "https://example.com/1" },
+			{ id: "2", title: "Same Title", url: "https://example.com/2-updated" },
+		]);
+		assert.deepEqual(result.moves, [
+			{ id: "1", parentId: "f-2" },
+			{ id: "3", parentId: "1" },
+		]);
+		assert.deepEqual(result.operations, [
+			{
+				type: "update",
+				id: "1",
+				title: "New Title",
+				url: "https://example.com/1",
+			},
+			{ type: "move", id: "1", parentId: "f-2" },
+			{
+				type: "update",
+				id: "2",
+				title: "Same Title",
+				url: "https://example.com/2-updated",
+			},
+			{ type: "move", id: "3", parentId: "1" },
+		]);
+	});
+
+	it("skips unknown bookmark IDs that are not present in prevBookmarks", () => {
+		const prev = [makeBookmark("1", { folderId: "f-1" })];
+		const next = [
+			makeBookmark("missing", {
+				title: "Ghost",
+				url: "https://ghost.example.com",
+				folderId: "f-2",
+			}),
+		];
+
+		const result = computeBatchBookmarkUpdates(prev, next, {
+			existing: {
+				tags: ["keep"],
+				summary: "Keep me",
+				manuallyAssigned: true,
+				ignoredDead: false,
+			},
+		});
+
+		assert.deepEqual(result.updates, []);
+		assert.deepEqual(result.moves, []);
+		assert.deepEqual(result.operations, []);
+		assert.equal(result.meta.missing, undefined);
+		assert.deepEqual(result.meta.existing, {
+			tags: ["keep"],
+			summary: "Keep me",
+			manuallyAssigned: true,
+			ignoredDead: false,
+		});
+	});
+
+	it("keeps the first entry when prevBookmarks contains duplicate IDs", () => {
+		const prev = [
+			makeBookmark("dup", {
+				title: "First Title",
+				url: "https://first.example.com",
+				folderId: "f-first",
+			}),
+			makeBookmark("dup", {
+				title: "Second Title",
+				url: "https://second.example.com",
+				folderId: "f-second",
+			}),
+		];
+		const next = [
+			makeBookmark("dup", {
+				title: "First Title",
+				url: "https://first.example.com",
+				folderId: "f-first",
+			}),
+		];
+
+		const result = computeBatchBookmarkUpdates(prev, next, {});
+
+		// Matches first entry -> no update or move should be emitted
+		assert.deepEqual(result.updates, []);
+		assert.deepEqual(result.moves, []);
+		assert.deepEqual(result.operations, []);
+	});
+
+	it("preserves existing manuallyAssigned and ignoredDead metadata when undefined and does not mutate input meta", () => {
+		const prev = [
+			makeBookmark("1", {
+				manuallyAssigned: undefined,
+				ignoredDead: undefined,
+			}),
+			makeBookmark("2", {
+				manuallyAssigned: true,
+				ignoredDead: true,
+			}),
+			makeBookmark("3", {
+				manuallyAssigned: undefined,
+				ignoredDead: undefined,
+			}),
+		];
+		const next = [
+			{
+				...prev[0],
+				tags: ["updated"],
+				summary: "Updated summary",
+				manuallyAssigned: undefined,
+				ignoredDead: undefined,
+			},
+			{
+				...prev[1],
+				manuallyAssigned: false,
+				ignoredDead: false,
+			},
+			{
+				...prev[2],
+				manuallyAssigned: undefined,
+				ignoredDead: undefined,
+			},
+		];
+		const inputMeta: Record<string, BookmarkMetaItem> = {
+			"1": {
+				tags: ["old"],
+				summary: "Old",
+				manuallyAssigned: true,
+				ignoredDead: true,
+			},
+			"2": {
+				tags: ["old-2"],
+				summary: "Old 2",
+				manuallyAssigned: true,
+				ignoredDead: true,
+			},
+		};
+		const inputMetaSnapshot = structuredClone(inputMeta);
+
+		const result = computeBatchBookmarkUpdates(prev, next, inputMeta);
+
+		assert.deepEqual(inputMeta, inputMetaSnapshot);
+		assert.deepEqual(result.meta["1"], {
+			tags: ["updated"],
+			summary: "Updated summary",
+			manuallyAssigned: true,
+			ignoredDead: true,
+		});
+		assert.deepEqual(result.meta["2"], {
+			tags: ["tag-2"],
+			summary: "Summary 2",
+			manuallyAssigned: false,
+			ignoredDead: false,
+		});
+		assert.deepEqual(result.meta["3"], {
+			tags: ["tag-3"],
+			summary: "Summary 3",
+			manuallyAssigned: false,
+			ignoredDead: false,
+		});
+	});
+
+	it("scales linearly on 10,000 bookmarks with 10 changes", () => {
+		const total = 10_000;
+		const changedIndices = new Set([
+			0, 1111, 2222, 3333, 4444, 5555, 6666, 7777, 8888, 9999,
+		]);
+		const prev: Bookmark[] = Array.from({ length: total }, (_, idx) =>
+			makeBookmark(`bm-${idx}`, {
+				title: `Title ${idx}`,
+				url: `https://example.com/${idx}`,
+				folderId: `folder-${idx % 20}`,
+			}),
+		);
+		const next: Bookmark[] = prev.map((bm, idx) =>
+			changedIndices.has(idx)
+				? {
+						...bm,
+						title: `${bm.title} (edited)`,
+						folderId: "folder-target",
+					}
+				: bm,
+		);
+
+		const start = performance.now();
+		const result = computeBatchBookmarkUpdates(prev, next, {});
+		const elapsedMs = performance.now() - start;
+
+		assert.equal(result.updates.length, changedIndices.size);
+		assert.equal(result.moves.length, changedIndices.size);
+		assert.equal(result.operations.length, changedIndices.size * 2);
+		assert.equal(Object.keys(result.meta).length, total);
+		assert.ok(
+			elapsedMs < 200,
+			`Expected computeBatchBookmarkUpdates on ${total} bookmarks to finish in <200ms, took ${elapsedMs.toFixed(2)}ms`,
+		);
 	});
 });
