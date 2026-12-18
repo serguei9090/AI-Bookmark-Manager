@@ -8,6 +8,7 @@ import {
 	applyCategoriesAutoSortMapping,
 	applyOrganizeMapping,
 	collectAllowedTargetAiFolderIds,
+	resolveBlueprintFoldersForCreation,
 } from "./aiSortUtils";
 import { getRealFolderId } from "./folderUtils";
 
@@ -324,5 +325,163 @@ describe("AI sort allowlist enforcement in OrganizeView and CategoriesView", () 
 		assert.equal(updated.find((b) => b.id === "12")?.folderId, "folder-work");
 		// Unknown folderId must remain untouched rather than coerced to null
 		assert.equal(updated.find((b) => b.id === "13")?.folderId, "folder-work");
+	});
+});
+
+describe("resolveBlueprintFoldersForCreation", () => {
+	it("collects missing ancestors in parent-before-child order and reuses existing folders by ID or case-insensitive name", () => {
+		const realFolders: Folder[] = [
+			{
+				id: "real-work",
+				parentId: "1",
+				name: "Work",
+				promptContext: "Existing work",
+			},
+			{
+				id: "real-by-id",
+				parentId: "1",
+				name: "Renamed Real Folder",
+				promptContext: "",
+			},
+		];
+
+		const aiFolders: Folder[] = [
+			{
+				id: "ai-work",
+				parentId: null,
+				name: "work",
+				promptContext: "AI work",
+			},
+			{
+				id: "ai-eng",
+				parentId: "ai-work",
+				name: "Engineering",
+				promptContext: "Eng docs",
+			},
+			{
+				id: "ai-fe",
+				parentId: "ai-eng",
+				name: "Frontend",
+				promptContext: "FE docs",
+			},
+			{
+				id: "real-by-id",
+				parentId: null,
+				name: "Different Blueprint Name",
+				promptContext: "",
+			},
+			{
+				id: "ai-sub-of-id",
+				parentId: "real-by-id",
+				name: "Subfolder",
+				promptContext: "Sub ctx",
+			},
+		];
+
+		const { aiToRealFolderMap, missingFolders } =
+			resolveBlueprintFoldersForCreation(
+				["ai-fe", "ai-sub-of-id"],
+				aiFolders,
+				realFolders,
+			);
+
+		// Existing folders matched by case-insensitive name and by ID
+		assert.equal(aiToRealFolderMap["ai-work"], "real-work");
+		assert.equal(aiToRealFolderMap["real-by-id"], "real-by-id");
+
+		// Missing folders collected in parent-before-child order with resolved real parent IDs
+		assert.deepEqual(
+			missingFolders.map((f) => ({
+				id: f.id,
+				parentId: f.parentId,
+				name: f.name,
+				promptContext: f.promptContext,
+			})),
+			[
+				{
+					id: "ai-eng",
+					parentId: "real-work",
+					name: "Engineering",
+					promptContext: "Eng docs",
+				},
+				{
+					id: "ai-fe",
+					parentId: "ai-eng",
+					name: "Frontend",
+					promptContext: "FE docs",
+				},
+				{
+					id: "ai-sub-of-id",
+					parentId: "real-by-id",
+					name: "Subfolder",
+					promptContext: "Sub ctx",
+				},
+			],
+		);
+	});
+
+	it("suppresses duplicates when multiple targets share ancestors or repeat IDs", () => {
+		const aiFolders: Folder[] = [
+			{ id: "ai-root", parentId: null, name: "Root", promptContext: "" },
+			{ id: "ai-a", parentId: "ai-root", name: "A", promptContext: "" },
+			{ id: "ai-b", parentId: "ai-root", name: "B", promptContext: "" },
+		];
+
+		const { missingFolders } = resolveBlueprintFoldersForCreation(
+			["ai-a", "ai-b", "ai-root", "ai-a"],
+			aiFolders,
+			[],
+		);
+
+		assert.deepEqual(
+			missingFolders.map((f) => f.id),
+			["ai-root", "ai-a", "ai-b"],
+		);
+	});
+
+	it("terminates cleanly on cyclic blueprint hierarchies and unknown parent references", () => {
+		const aiFolders: Folder[] = [
+			{
+				id: "cycle-a",
+				parentId: "cycle-b",
+				name: "Cycle A",
+				promptContext: "",
+			},
+			{
+				id: "cycle-b",
+				parentId: "cycle-a",
+				name: "Cycle B",
+				promptContext: "",
+			},
+			{
+				id: "self-cycle",
+				parentId: "self-cycle",
+				name: "Self",
+				promptContext: "",
+			},
+			{
+				id: "orphan",
+				parentId: "missing-parent",
+				name: "Orphan",
+				promptContext: "",
+			},
+		];
+
+		const { aiToRealFolderMap, missingFolders } =
+			resolveBlueprintFoldersForCreation(
+				["cycle-a", "self-cycle", "orphan", "unknown-target"],
+				aiFolders,
+				[],
+			);
+
+		assert.equal(aiToRealFolderMap["missing-parent"], null);
+		assert.equal(aiToRealFolderMap["unknown-target"], null);
+
+		const byId = new Map(missingFolders.map((f) => [f.id, f]));
+		assert.equal(missingFolders.length, 4);
+		assert.equal(byId.get("cycle-b")?.parentId, null);
+		assert.equal(byId.get("cycle-a")?.parentId, "cycle-b");
+		assert.equal(byId.get("self-cycle")?.parentId, null);
+		assert.equal(byId.get("orphan")?.parentId, null);
 	});
 });

@@ -28,6 +28,7 @@ import type { Folder as FolderType } from "../types";
 import {
 	applyOrganizeMapping,
 	collectAllowedTargetAiFolderIds,
+	resolveBlueprintFoldersForCreation,
 } from "../utils/aiSortUtils";
 import {
 	buildFolderBookmarkCounts,
@@ -115,6 +116,7 @@ export function OrganizeView() {
 		updateBookmark,
 		batchUpdateBookmarks,
 		addFolder,
+		batchAddFolders,
 		updateFolder,
 		deleteFolder,
 		bulkDeleteFolders,
@@ -495,58 +497,25 @@ export function OrganizeView() {
 					mapping,
 				);
 
-				// We will build a mapping cache of aiFolderId -> realFolderId
-				const aiToRealFolderMap: Record<string, string | null> = {};
-
-				// Recursive resolver that handles parent creation first
-				const resolveOrCreateRealFolder = async (
-					aiId: string | null,
-				): Promise<string | null> => {
-					if (!aiId) return null;
-					if (aiToRealFolderMap[aiId] !== undefined) {
-						return aiToRealFolderMap[aiId];
-					}
-
-					const aiFolder = aiFolders.find((f) => f.id === aiId);
-					if (!aiFolder) {
-						aiToRealFolderMap[aiId] = null;
-						return null;
-					}
-
-					// Check if a real folder already exists with the same ID or name (case-insensitive)
-					const existingRealFolder = folders.find(
-						(rf) =>
-							rf.id === aiFolder.id ||
-							rf.name.toLowerCase() === aiFolder.name.toLowerCase(),
+				// Resolve existing real folders and collect all missing blueprint folders
+				const { aiToRealFolderMap, missingFolders } =
+					resolveBlueprintFoldersForCreation(
+						uniqueAiFolderIds,
+						aiFolders,
+						folders,
 					);
 
-					if (existingRealFolder) {
-						aiToRealFolderMap[aiId] = existingRealFolder.id;
-						return existingRealFolder.id;
-					}
-
-					// If not existing, create it recursively
-					// First resolve the parent ID in reality
-					const realParentId = await resolveOrCreateRealFolder(
-						aiFolder.parentId,
+				if (missingFolders.length > 0) {
+					const folderLabel =
+						missingFolders.length === 1 ? "folder" : "folders";
+					setSortStatus(
+						`Creating ${missingFolders.length} missing ${folderLabel}...`,
 					);
-
-					// Create the folder via the store (which now returns a Promise<string> of the new ID)
-					setSortStatus(`Creating folder "${aiFolder.name}"...`);
-					const newRealFolderId = await addFolder({
-						parentId: realParentId,
-						name: aiFolder.name,
-						promptContext: aiFolder.promptContext || "",
-					});
-
-					aiToRealFolderMap[aiId] = newRealFolderId;
-					return newRealFolderId;
-				};
-
-				// Resolve all unique target folders
-				setSortStatus("Creating missing folders...");
-				for (const aiId of uniqueAiFolderIds) {
-					await resolveOrCreateRealFolder(aiId);
+					const createdFolderMap = await batchAddFolders(
+						missingFolders,
+						`Created ${missingFolders.length} AI blueprint ${folderLabel}`,
+					);
+					Object.assign(aiToRealFolderMap, createdFolderMap);
 				}
 
 				// Now map the bookmarks with the resolved real folder IDs
