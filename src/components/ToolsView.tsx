@@ -48,6 +48,8 @@ import {
 } from "../utils/urlUtils";
 import { FormField } from "./ui/FormField";
 import { IconButton } from "./ui/IconButton";
+import { LiveRegion } from "./ui/LiveRegion";
+import { ProgressBar } from "./ui/ProgressBar";
 
 type ScanResult = LinkCheckResult;
 
@@ -1182,14 +1184,14 @@ export function ToolsView() {
 															%)
 														</span>
 													</div>
-													<div className="w-full bg-gray-100 dark:bg-gray-800 h-2.5 rounded-full overflow-hidden">
-														<div
-															style={{
-																width: `${(scannedCount / (totalToScan || 1)) * 100}%`,
-															}}
-															className="bg-blue-600 h-full rounded-full transition-all duration-300"
-														/>
-													</div>
+													<ProgressBar
+														value={scannedCount}
+														max={totalToScan}
+														ariaLabel="Link health audit progress"
+														valueText={`${scannedCount} of ${totalToScan} links checked`}
+														trackClassName="w-full bg-gray-100 dark:bg-gray-800 h-2.5 rounded-full overflow-hidden"
+														fillClassName="bg-blue-600 h-full rounded-full transition-all duration-300"
+													/>
 												</div>
 											)}
 										</div>
@@ -1233,42 +1235,53 @@ export function ToolsView() {
 								</div>
 
 								{/* SUMMARY STATS BAR */}
-								{scanState !== "idle" && (
-									<div className="grid grid-cols-2 md:grid-cols-4 gap-4 shrink-0">
-										<div className="bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-100 dark:border-emerald-900/30 p-4 rounded-xl text-center shadow-sm">
-											<span className="text-[10px] uppercase font-bold tracking-wider text-emerald-600 dark:text-emerald-400 block">
-												Alive Links
-											</span>
-											<span className="text-2xl font-black text-emerald-700 dark:text-emerald-300">
-												{scanSummary.alive}
-											</span>
-										</div>
-										<div className="bg-red-50/50 dark:bg-red-950/20 border border-red-100 dark:border-red-900/30 p-4 rounded-xl text-center shadow-sm">
-											<span className="text-[10px] uppercase font-bold tracking-wider text-red-700 dark:text-red-400 block">
-												Offline / Dead
-											</span>
-											<span className="text-2xl font-black text-red-700 dark:text-red-300">
-												{scanSummary.dead}
-											</span>
-										</div>
-										<div className="bg-amber-50/50 dark:bg-amber-950/20 border border-amber-100 dark:border-amber-900/30 p-4 rounded-xl text-center shadow-sm">
-											<span className="text-[10px] uppercase font-bold tracking-wider text-amber-600 dark:text-amber-300 block">
-												Unhealthy (HTTP Error)
-											</span>
-											<span className="text-2xl font-black text-amber-700 dark:text-amber-300">
-												{scanSummary.unhealthy}
-											</span>
-										</div>
-										<div className="bg-gray-50 dark:bg-gray-900/60 border border-gray-200 dark:border-gray-800 p-4 rounded-xl text-center shadow-sm">
-											<span className="text-[10px] uppercase font-bold tracking-wider text-text-muted dark:text-gray-400 block">
-												Ignored Links
-											</span>
-											<span className="text-2xl font-black text-gray-700 dark:text-gray-300">
-												{scanSummary.ignored}
-											</span>
-										</div>
-									</div>
-								)}
+								<LiveRegion
+									politeness="polite"
+									role="status"
+									srOnly={scanState === "idle"}
+									className={
+										scanState !== "idle"
+											? "grid grid-cols-2 md:grid-cols-4 gap-4 shrink-0"
+											: undefined
+									}
+								>
+									{scanState !== "idle" && (
+										<>
+											<div className="bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-100 dark:border-emerald-900/30 p-4 rounded-xl text-center shadow-sm">
+												<span className="text-[10px] uppercase font-bold tracking-wider text-emerald-600 dark:text-emerald-400 block">
+													Alive Links
+												</span>
+												<span className="text-2xl font-black text-emerald-700 dark:text-emerald-300">
+													{scanSummary.alive}
+												</span>
+											</div>
+											<div className="bg-red-50/50 dark:bg-red-950/20 border border-red-100 dark:border-red-900/30 p-4 rounded-xl text-center shadow-sm">
+												<span className="text-[10px] uppercase font-bold tracking-wider text-red-700 dark:text-red-400 block">
+													Offline / Dead
+												</span>
+												<span className="text-2xl font-black text-red-700 dark:text-red-300">
+													{scanSummary.dead}
+												</span>
+											</div>
+											<div className="bg-amber-50/50 dark:bg-amber-950/20 border border-amber-100 dark:border-amber-900/30 p-4 rounded-xl text-center shadow-sm">
+												<span className="text-[10px] uppercase font-bold tracking-wider text-amber-600 dark:text-amber-300 block">
+													Unhealthy (HTTP Error)
+												</span>
+												<span className="text-2xl font-black text-amber-700 dark:text-amber-300">
+													{scanSummary.unhealthy}
+												</span>
+											</div>
+											<div className="bg-gray-50 dark:bg-gray-900/60 border border-gray-200 dark:border-gray-800 p-4 rounded-xl text-center shadow-sm">
+												<span className="text-[10px] uppercase font-bold tracking-wider text-text-muted dark:text-gray-400 block">
+													Ignored Links
+												</span>
+												<span className="text-2xl font-black text-gray-700 dark:text-gray-300">
+													{scanSummary.ignored}
+												</span>
+											</div>
+										</>
+									)}
+								</LiveRegion>
 
 								{/* CORS DISCLAIMER FOR WEB ENVIRONMENT */}
 								{!isExtension && (

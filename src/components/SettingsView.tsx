@@ -23,6 +23,8 @@ import {
 	readDebugLog,
 } from "../utils/debugLog";
 import { FormField } from "./ui/FormField";
+import { LiveRegion } from "./ui/LiveRegion";
+import { StatusBanner } from "./ui/StatusBanner";
 import { ToggleSwitch } from "./ui/ToggleSwitch";
 
 export function SettingsView() {
@@ -214,26 +216,32 @@ export function SettingsView() {
 							{(modelSelectId) => (
 								<>
 									{/* Connection Test Status banner */}
-									{testStatus && (
-										<div
-											className={`mb-2 flex items-start gap-2 text-xs border rounded-lg px-3 py-2 ${
-												testStatus.type === "success"
-													? "text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800"
-													: "text-red-800 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border-red-300 dark:border-red-800"
-											}`}
-										>
-											<AlertCircle size={13} className="mt-0.5 shrink-0" />
-											<span>{testStatus.message}</span>
-										</div>
-									)}
+									<StatusBanner
+										tone="success"
+										visible={testStatus?.type === "success"}
+										icon={<AlertCircle size={13} className="mt-0.5 shrink-0" />}
+										className="mb-2 flex items-start gap-2 text-xs border rounded-lg px-3 py-2 text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800"
+									>
+										<span>{testStatus?.message}</span>
+									</StatusBanner>
+									<StatusBanner
+										tone="error"
+										visible={testStatus?.type === "error"}
+										icon={<AlertCircle size={13} className="mt-0.5 shrink-0" />}
+										className="mb-2 flex items-start gap-2 text-xs border rounded-lg px-3 py-2 text-red-800 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border-red-300 dark:border-red-800"
+									>
+										<span>{testStatus?.message}</span>
+									</StatusBanner>
 
 									{/* Error banner */}
-									{fetchError && (
-										<div className="mb-2 flex items-start gap-2 text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg px-3 py-2">
-											<AlertCircle size={13} className="mt-0.5 shrink-0" />
-											<span>{fetchError}</span>
-										</div>
-									)}
+									<StatusBanner
+										tone="error"
+										visible={Boolean(fetchError)}
+										icon={<AlertCircle size={13} className="mt-0.5 shrink-0" />}
+										className="mb-2 flex items-start gap-2 text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg px-3 py-2"
+									>
+										<span>{fetchError}</span>
+									</StatusBanner>
 
 									<div className="flex gap-2 min-w-0">
 										<select
@@ -283,13 +291,14 @@ export function SettingsView() {
 											to pull live models from the endpoint.
 										</p>
 									)}
-									{fetchedModels.length > 0 && (
-										<p className="text-[11px] text-emerald-700 dark:text-emerald-400 mt-1.5">
-											✓ {fetchedModels.length} model
-											{fetchedModels.length !== 1 ? "s" : ""} loaded from
-											endpoint
-										</p>
-									)}
+									<StatusBanner
+										tone="success"
+										visible={fetchedModels.length > 0}
+										className="text-[11px] text-emerald-700 dark:text-emerald-400 mt-1.5"
+									>
+										✓ {fetchedModels.length} model
+										{fetchedModels.length !== 1 ? "s" : ""} loaded from endpoint
+									</StatusBanner>
 								</>
 							)}
 						</FormField>
@@ -771,12 +780,16 @@ export function SettingsView() {
 
 							return (
 								<div className="pt-4 border-t border-gray-100 dark:border-gray-700 space-y-3">
-									{processingBookmarks.length > 0 && (
-										<div className="flex items-center gap-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400">
-											<Loader2 size={13} className="animate-spin" />
+									<StatusBanner
+										tone="info"
+										visible={processingBookmarks.length > 0}
+										icon={<Loader2 size={13} className="animate-spin" />}
+										className="flex items-center gap-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400"
+									>
+										<span>
 											AI Auto-Organize processing ({processingBookmarks.length})
-										</div>
-									)}
+										</span>
+									</StatusBanner>
 									{failedBookmarks.length > 0 && (
 										<>
 											<h4 className="text-sm font-bold text-red-500 flex items-center gap-1.5">
@@ -1042,6 +1055,9 @@ export function SettingsView() {
 					>
 						{localSaving ? "Settings Applied!" : "Apply Parameters"}
 					</button>
+					<LiveRegion politeness="polite" role="status" srOnly>
+						{localSaving ? "Settings Applied!" : ""}
+					</LiveRegion>
 				</div>
 			</div>
 		</div>

@@ -32,6 +32,8 @@ import {
 import { ActionMenu, type ActionMenuPosition } from "./ui/ActionMenu";
 import { FormField } from "./ui/FormField";
 import { IconButton } from "./ui/IconButton";
+import { LiveRegion } from "./ui/LiveRegion";
+import { StatusBanner } from "./ui/StatusBanner";
 import { ToggleSwitch } from "./ui/ToggleSwitch";
 
 const isBookmarkProcessing = (b: Bookmark) =>
@@ -538,26 +540,32 @@ export function SimplePopupView() {
 								</div>
 
 								{/* Connection Test Status banner */}
-								{testStatus && (
-									<div
-										className={`mb-2 flex items-start gap-1.5 text-[10px] border rounded-lg px-2.5 py-1.5 ${
-											testStatus.type === "success"
-												? "text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800"
-												: "text-red-800 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border-red-300 dark:border-red-800"
-										}`}
-									>
-										<span>{testStatus.type === "success" ? "✓" : "✗"}</span>
-										<span className="break-all">{testStatus.message}</span>
-									</div>
-								)}
+								<StatusBanner
+									tone="success"
+									visible={testStatus?.type === "success"}
+									icon={<span>✓</span>}
+									className="mb-2 flex items-start gap-1.5 text-[10px] border rounded-lg px-2.5 py-1.5 text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800"
+								>
+									<span className="break-all">{testStatus?.message}</span>
+								</StatusBanner>
+								<StatusBanner
+									tone="error"
+									visible={testStatus?.type === "error"}
+									icon={<span>✗</span>}
+									className="mb-2 flex items-start gap-1.5 text-[10px] border rounded-lg px-2.5 py-1.5 text-red-800 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border-red-300 dark:border-red-800"
+								>
+									<span className="break-all">{testStatus?.message}</span>
+								</StatusBanner>
 
 								{/* Fetch Error banner */}
-								{fetchError && (
-									<div className="mb-2 flex items-start gap-1.5 text-[10px] text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg px-2.5 py-1.5">
-										<span>✗</span>
-										<span className="break-all">{fetchError}</span>
-									</div>
-								)}
+								<StatusBanner
+									tone="error"
+									visible={Boolean(fetchError)}
+									icon={<span>✗</span>}
+									className="mb-2 flex items-start gap-1.5 text-[10px] text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg px-2.5 py-1.5"
+								>
+									<span className="break-all">{fetchError}</span>
+								</StatusBanner>
 
 								<select
 									id="popup-model-select"
@@ -596,12 +604,14 @@ export function SimplePopupView() {
 										pull live models.
 									</p>
 								)}
-								{fetchedModels.length > 0 && (
-									<p className="text-[9px] text-emerald-700 dark:text-emerald-400 mt-1">
-										✓ {fetchedModels.length} model
-										{fetchedModels.length !== 1 ? "s" : ""} loaded
-									</p>
-								)}
+								<StatusBanner
+									tone="success"
+									visible={fetchedModels.length > 0}
+									className="text-[9px] text-emerald-700 dark:text-emerald-400 mt-1"
+								>
+									✓ {fetchedModels.length} model
+									{fetchedModels.length !== 1 ? "s" : ""} loaded
+								</StatusBanner>
 							</div>
 
 							{isCustom && (
@@ -674,12 +684,16 @@ export function SimplePopupView() {
 								)}
 
 								{/* Processing indicator in popup settings */}
-								{localAutoOrganize && processingBookmarks.length > 0 && (
-									<div className="pt-2 flex items-center gap-1.5 text-[10px] font-bold text-blue-600 dark:text-blue-400">
-										<Loader2 size={11} className="animate-spin" />
+								<StatusBanner
+									tone="info"
+									visible={localAutoOrganize && processingBookmarks.length > 0}
+									icon={<Loader2 size={11} className="animate-spin" />}
+									className="pt-2 flex items-center gap-1.5 text-[10px] font-bold text-blue-600 dark:text-blue-400"
+								>
+									<span>
 										AI Auto-Organize processing ({processingBookmarks.length})
-									</div>
-								)}
+									</span>
+								</StatusBanner>
 
 								{/* Failed retry panel in popup settings */}
 								{localAutoOrganize && failedBookmarks.length > 0 && (
@@ -751,13 +765,16 @@ export function SimplePopupView() {
 							>
 								{saveSuccess ? (
 									<>
-										<Check size={14} />
+										<Check size={14} aria-hidden="true" />
 										<span>Saved!</span>
 									</>
 								) : (
 									<span>Save Parameters</span>
 								)}
 							</button>
+							<LiveRegion politeness="polite" role="status" srOnly>
+								{saveSuccess ? "Saved!" : ""}
+							</LiveRegion>
 
 							<button
 								type="button"
@@ -773,17 +790,11 @@ export function SimplePopupView() {
 					/* BOOKMARKS SEARCH & LIST VIEW */
 					<div className="space-y-2.5 animate-fade-in">
 						{/* Failed Bookmarks Warning Banner */}
-						{actualFailedCount > 0 && (
-							<div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/40 text-xs text-red-800 dark:text-red-300 animate-fade-in">
-								<div className="flex items-center gap-2 min-w-0">
-									<AlertCircle
-										size={16}
-										className="text-red-500 shrink-0 animate-pulse"
-									/>
-									<span className="font-semibold truncate">
-										AI Auto-Organize failed ({actualFailedCount})
-									</span>
-								</div>
+						<StatusBanner
+							tone="error"
+							visible={actualFailedCount > 0}
+							className="flex items-center justify-between gap-3 p-3 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/40 text-xs text-red-800 dark:text-red-300 animate-fade-in"
+							actions={
 								<div className="flex items-center gap-1.5 shrink-0">
 									<button
 										type="button"
@@ -800,8 +811,19 @@ export function SimplePopupView() {
 										View
 									</button>
 								</div>
+							}
+						>
+							<div className="flex items-center gap-2 min-w-0">
+								<AlertCircle
+									size={16}
+									aria-hidden="true"
+									className="text-red-500 shrink-0 animate-pulse"
+								/>
+								<span className="font-semibold truncate">
+									AI Auto-Organize failed ({actualFailedCount})
+								</span>
 							</div>
-						)}
+						</StatusBanner>
 
 						{/* SEARCH INPUT */}
 						<FormField
