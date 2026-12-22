@@ -40,6 +40,8 @@ import {
 } from "../utils/urlUtils";
 import { FormField } from "./ui/FormField";
 import { IconButton } from "./ui/IconButton";
+import { ModalDialog } from "./ui/ModalDialog";
+import { Popover } from "./ui/Popover";
 
 const CHROME_ROOT_IDS = new Set(["0", "1", "2", "3"]);
 
@@ -179,6 +181,8 @@ export function OrganizeView() {
 	// Bulk actions dropdown and search
 	const [showBulkMoveMenu, setShowBulkMoveMenu] = useState(false);
 	const [bulkMoveSearch, setBulkMoveSearch] = useState("");
+	const bulkMoveSearchInputRef = useRef<HTMLInputElement | null>(null);
+	const smartSortButtonRef = useRef<HTMLButtonElement | null>(null);
 
 	// Reorganize confirmation modal state
 	const [reorganizeConfirm, setReorganizeConfirm] = useState<{
@@ -1081,6 +1085,7 @@ export function OrganizeView() {
 							</label>
 
 							<button
+								ref={smartSortButtonRef}
 								type="button"
 								onClick={handleSmartClick}
 								disabled={isSorting}
@@ -1192,7 +1197,7 @@ export function OrganizeView() {
 
 				{/* BULK OPERATIONS BAR (only shows if items are selected) */}
 				{selectedBookmarkIds.size > 0 && (
-					<div className="bg-blue-50 dark:bg-blue-950/20 border border-blue-100 dark:border-blue-900/40 rounded-xl p-3 shrink-0 my-3 flex items-center justify-between gap-4 flex-wrap text-xs animate-fade-in">
+					<div className="relative z-20 bg-blue-50 dark:bg-blue-950/20 border border-blue-100 dark:border-blue-900/40 rounded-xl p-3 shrink-0 my-3 flex items-center justify-between gap-4 flex-wrap text-xs animate-fade-in">
 						<span className="font-semibold text-blue-700 dark:text-blue-400">
 							Selected {selectedBookmarkIds.size} of {displayedBookmarks.length}{" "}
 							items
@@ -1227,134 +1232,115 @@ export function OrganizeView() {
 								AI Organize Selected
 							</button>
 
-							<div className="relative">
-								<button
-									type="button"
-									onClick={() => {
-										setShowBulkMoveMenu(!showBulkMoveMenu);
+							<Popover
+								open={showBulkMoveMenu}
+								onOpenChange={(nextOpen) => {
+									setShowBulkMoveMenu(nextOpen);
+									if (nextOpen) {
 										setBulkMoveSearch("");
-									}}
-									className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-lg flex items-center gap-1 font-semibold cursor-pointer"
-								>
-									<Move size={12} />
-									Move Selected to...
-								</button>
-								{showBulkMoveMenu && (
+									}
+								}}
+								trigger={
 									<>
-										{/* biome-ignore lint/a11y/useSemanticElements: click-away backdrop does not need semantic button */}
-										<div
-											role="button"
-											tabIndex={-1}
-											aria-hidden="true"
-											className="fixed inset-0 z-40 bg-transparent"
-											onClick={() => setShowBulkMoveMenu(false)}
-											onKeyDown={() => setShowBulkMoveMenu(false)}
-										/>
-										<div className="absolute right-0 top-full mt-2 w-80 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-xl shadow-2xl p-3 z-50 max-h-96 overflow-hidden flex flex-col font-sans animate-scale-up">
-											<FormField
-												label="Search destination folders"
-												srOnly
-												className="relative shrink-0 mb-2"
-											>
-												{(bulkSearchId) => (
-													<>
-														<Search
-															aria-hidden="true"
-															className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400"
-															size={14}
-														/>
-														<input
-															id={bulkSearchId}
-															type="text"
-															placeholder="Search folders..."
-															value={bulkMoveSearch}
-															onChange={(e) =>
-																setBulkMoveSearch(e.target.value)
-															}
-															className="w-full pl-8 pr-2.5 py-2 bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg text-xs text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 outline-none focus:ring-1 focus:ring-blue-500 transition-colors"
-															onClick={(e) => e.stopPropagation()}
-														/>
-													</>
-												)}
-											</FormField>
-											<div className="flex-1 overflow-y-auto space-y-0.5 pr-0.5 scrollbar-thin">
-												<button
-													type="button"
-													onClick={() => {
-														bulkMoveToFolder(null);
-														setShowBulkMoveMenu(false);
-													}}
-													className="w-full text-left px-2.5 py-2 hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-300 text-xs flex items-center justify-between gap-1.5 rounded-lg transition-colors group/item cursor-pointer"
-												>
-													<div className="flex items-center gap-2 min-w-0">
-														<Globe
-															size={14}
-															className="text-gray-400 group-hover/item:text-blue-500 shrink-0"
-														/>
-														<span className="truncate font-medium">
-															Root / Uncategorized
-														</span>
-													</div>
-													<span className="text-[10px] text-gray-400 group-hover/item:text-gray-600 font-mono shrink-0">
-														(
-														{
-															bookmarks.filter((b) => {
-																const monitoredId =
-																	settings.monitoredFolderId || "";
-																return (
-																	b.folderId === null ||
-																	b.folderId === "1" ||
-																	b.folderId === "2" ||
-																	b.folderId === "3" ||
-																	b.folderId === monitoredId
-																);
-															}).length
-														}
-														)
-													</span>
-												</button>
-												{folders
-													.filter((f) =>
-														f.name
-															.toLowerCase()
-															.includes(bulkMoveSearch.toLowerCase()),
-													)
-													.map((f) => (
-														<button
-															type="button"
-															key={f.id}
-															onClick={() => {
-																bulkMoveToFolder(f.id);
-																setShowBulkMoveMenu(false);
-															}}
-															className="w-full text-left px-2.5 py-2 hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-300 text-xs flex items-center justify-between gap-1.5 rounded-lg transition-colors group/item cursor-pointer"
-														>
-															<div className="flex items-center gap-2 min-w-0">
-																<Folder
-																	size={14}
-																	className="text-gray-400 group-hover/item:text-blue-500 shrink-0"
-																/>
-																<span className="truncate font-medium">
-																	{f.name}
-																</span>
-															</div>
-															<span className="text-[10px] text-gray-400 group-hover/item:text-gray-600 font-mono shrink-0">
-																({(() => {
-																	const { direct, total, hasSubfolders } =
-																		folderCountsMap.get(f.id) ??
-																		EMPTY_FOLDER_COUNTS;
-																	return hasSubfolders && total !== direct
-																		? `${direct} / ${total}`
-																		: `${direct}`;
-																})()})
-															</span>
-														</button>
-													))}
-											</div>
-										</div>
+										<Move size={12} aria-hidden="true" />
+										Move Selected to...
 									</>
-								)}
-							</div>
+								}
+								triggerClassName="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-lg flex items-center gap-1 font-semibold cursor-pointer"
+								panelLabel="Move selected bookmarks to folder"
+								panelClassName="w-80 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-xl shadow-2xl p-3 max-h-96 overflow-hidden flex flex-col font-sans"
+								initialFocusRef={bulkMoveSearchInputRef}
+								align="right"
+							>
+								<div className="relative shrink-0 mb-2">
+									<Search
+										aria-hidden="true"
+										className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400"
+										size={14}
+									/>
+									<input
+										ref={bulkMoveSearchInputRef}
+										type="text"
+										aria-label="Search folders"
+										placeholder="Search folders..."
+										value={bulkMoveSearch}
+										onChange={(e) => setBulkMoveSearch(e.target.value)}
+										className="w-full pl-8 pr-2.5 py-2 bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg text-xs text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 outline-none focus:ring-1 focus:ring-blue-500 transition-colors"
+									/>
+								</div>
+								<div className="flex-1 overflow-y-auto space-y-0.5 pr-0.5 scrollbar-thin">
+									<button
+										type="button"
+										onClick={() => {
+											bulkMoveToFolder(null);
+											setShowBulkMoveMenu(false);
+										}}
+										className="w-full text-left px-2.5 py-2 hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-300 text-xs flex items-center justify-between gap-1.5 rounded-lg transition-colors group/item cursor-pointer"
+									>
+										<div className="flex items-center gap-2 min-w-0">
+											<Globe
+												size={14}
+												aria-hidden="true"
+												className="text-gray-400 group-hover/item:text-blue-500 shrink-0"
+											/>
+											<span className="truncate font-medium">
+												Root / Uncategorized
+											</span>
+										</div>
+										<span className="text-[10px] text-gray-400 group-hover/item:text-gray-600 font-mono shrink-0">
+											(
+											{
+												bookmarks.filter((b) => {
+													const monitoredId = settings.monitoredFolderId || "";
+													return (
+														b.folderId === null ||
+														b.folderId === "1" ||
+														b.folderId === "2" ||
+														b.folderId === "3" ||
+														b.folderId === monitoredId
+													);
+												}).length
+											}
+											)
+										</span>
+									</button>
+									{folders
+										.filter((f) =>
+											f.name
+												.toLowerCase()
+												.includes(bulkMoveSearch.toLowerCase()),
+										)
+										.map((f) => (
+											<button
+												type="button"
+												key={f.id}
+												onClick={() => {
+													bulkMoveToFolder(f.id);
+													setShowBulkMoveMenu(false);
+												}}
+												className="w-full text-left px-2.5 py-2 hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-300 text-xs flex items-center justify-between gap-1.5 rounded-lg transition-colors group/item cursor-pointer"
+											>
+												<div className="flex items-center gap-2 min-w-0">
+													<Folder
+														size={14}
+														aria-hidden="true"
+														className="text-gray-400 group-hover/item:text-blue-500 shrink-0"
+													/>
+													<span className="truncate font-medium">{f.name}</span>
+												</div>
+												<span className="text-[10px] text-gray-400 group-hover/item:text-gray-600 font-mono shrink-0">
+													({(() => {
+														const { direct, total, hasSubfolders } =
+															folderCountsMap.get(f.id) ?? EMPTY_FOLDER_COUNTS;
+														return hasSubfolders && total !== direct
+															? `${direct} / ${total}`
+															: `${direct}`;
+													})()})
+												</span>
+											</button>
+										))}
+								</div>
+							</Popover>
 						</div>
 					</div>
 				)}
@@ -1721,14 +1707,59 @@ export function OrganizeView() {
 			</main>
 
 			{/* REORGANIZE CONFIRMATION MODAL */}
-			{reorganizeConfirm && (
-				<div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-fade-in">
-					<div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-6 max-w-md w-full shadow-2xl space-y-4">
-						<h3 className="font-bold text-lg dark:text-white flex items-center gap-2">
-							<Sparkles className="text-purple-500 animate-pulse" size={22} />
-							Confirm AI Reorganization
-						</h3>
-
+			<ModalDialog
+				open={reorganizeConfirm !== null}
+				onClose={() => {
+					if (!isSorting) {
+						setReorganizeConfirm(null);
+					}
+				}}
+				dismissible={!isSorting}
+				fallbackFocusRef={smartSortButtonRef}
+				title={
+					<>
+						<Sparkles
+							className="text-purple-500 animate-pulse"
+							size={22}
+							aria-hidden="true"
+						/>
+						Confirm AI Reorganization
+					</>
+				}
+				footer={
+					reorganizeConfirm ? (
+						<>
+							<button
+								type="button"
+								onClick={() => setReorganizeConfirm(null)}
+								disabled={isSorting}
+								className="px-4 py-2 text-sm text-text-muted hover:text-gray-800 dark:hover:text-gray-200 font-medium cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
+							>
+								Cancel
+							</button>
+							<button
+								type="button"
+								onClick={() => executeAIReorganize(reorganizeConfirm.mode)}
+								disabled={isSorting}
+								className="bg-purple-600 hover:bg-purple-700 text-white font-semibold px-5 py-2 rounded-xl text-sm transition-all cursor-pointer shadow-sm active:scale-95 flex items-center gap-1.5 disabled:opacity-75 disabled:cursor-not-allowed disabled:transform-none"
+							>
+								{isSorting ? (
+									<Sparkles
+										size={14}
+										aria-hidden="true"
+										className="animate-spin text-purple-200"
+									/>
+								) : (
+									<Sparkles size={14} aria-hidden="true" />
+								)}
+								{isSorting ? "AI Sorting..." : "Start AI Sorting"}
+							</button>
+						</>
+					) : null
+				}
+			>
+				{reorganizeConfirm && (
+					<>
 						<div className="text-sm text-text-secondary leading-relaxed">
 							{reorganizeConfirm.mode === "selected" && (
 								<p>
@@ -1764,6 +1795,7 @@ export function OrganizeView() {
 							<div className="bg-purple-50 dark:bg-purple-950/20 border border-purple-100 dark:border-purple-900/40 rounded-xl p-3.5 text-xs text-purple-700 dark:text-purple-300 animate-pulse flex items-center gap-2">
 								<Sparkles
 									size={14}
+									aria-hidden="true"
 									className="animate-spin text-purple-500 shrink-0"
 								/>
 								<span className="font-medium">
@@ -1777,36 +1809,9 @@ export function OrganizeView() {
 								blueprint categories.
 							</div>
 						)}
-
-						<div className="flex justify-end gap-3 pt-2">
-							<button
-								type="button"
-								onClick={() => setReorganizeConfirm(null)}
-								disabled={isSorting}
-								className="px-4 py-2 text-sm text-text-muted hover:text-gray-800 dark:hover:text-gray-200 font-medium cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
-							>
-								Cancel
-							</button>
-							<button
-								type="button"
-								onClick={() => executeAIReorganize(reorganizeConfirm.mode)}
-								disabled={isSorting}
-								className="bg-purple-600 hover:bg-purple-700 text-white font-semibold px-5 py-2 rounded-xl text-sm transition-all cursor-pointer shadow-sm active:scale-95 flex items-center gap-1.5 disabled:opacity-75 disabled:cursor-not-allowed disabled:transform-none"
-							>
-								{isSorting ? (
-									<Sparkles
-										size={14}
-										className="animate-spin text-purple-200"
-									/>
-								) : (
-									<Sparkles size={14} />
-								)}
-								{isSorting ? "AI Sorting..." : "Start AI Sorting"}
-							</button>
-						</div>
-					</div>
-				</div>
-			)}
+					</>
+				)}
+			</ModalDialog>
 		</div>
 	);
 }
