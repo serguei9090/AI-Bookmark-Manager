@@ -22,17 +22,16 @@ import {
 	AI_PROCESSING_STALE_MS,
 	type AIProvider,
 	type Bookmark,
+	type Folder as FolderType,
 	type Settings as SettingsType,
 } from "../types";
-import {
-	getFaviconUrl,
-	getSafeHttpUrl,
-	parseDomainName,
-} from "../utils/urlUtils";
+import { getSafeHttpUrl, parseUrlDisplayInfo } from "../utils/urlUtils";
 import { ActionMenu, type ActionMenuPosition } from "./ui/ActionMenu";
 import { FormField } from "./ui/FormField";
 import { IconButton } from "./ui/IconButton";
 import { ToggleSwitch } from "./ui/ToggleSwitch";
+
+const SEARCH_BATCH_SIZE = 50;
 
 const isBookmarkProcessing = (b: Bookmark) =>
 	!b.aiFailed &&
@@ -49,19 +48,37 @@ export function SimplePopupView() {
 		deleteBookmark,
 	} = useAppContext();
 	const [searchQuery, setSearchQuery] = useState("");
+	const [visibleLimit, setVisibleLimit] = useState(SEARCH_BATCH_SIZE);
 	const [openMenu, setOpenMenu] = useState<{
 		bookmarkId: string;
 		position: ActionMenuPosition | null;
 	} | null>(null);
 
-	// Forces a re-render every few seconds so a bookmark stuck mid-"processing"
-	// (background run died without ever clearing the marker) automatically
-	// flips over to a failed/retry state once AI_PROCESSING_STALE_MS elapses.
-	const [, forceTick] = useState(0);
+	// Forces a re-render every few seconds only while at least one bookmark is
+	// actively processing so a stuck run automatically flips over to a Retry
+	// state once AI_PROCESSING_STALE_MS elapses, with zero ticks while idle.
+	const [tick, forceTick] = useState(0);
+	const hasActiveProcessing = useMemo(() => {
+		void tick;
+		const checkTime = Date.now();
+		return bookmarks.some(
+			(b) =>
+				!b.aiFailed &&
+				typeof b.aiProcessingStartedAt === "number" &&
+				checkTime - b.aiProcessingStartedAt < AI_PROCESSING_STALE_MS,
+		);
+	}, [bookmarks, tick]);
+
 	useEffect(() => {
-		const timer = setInterval(() => forceTick((t) => t + 1), 5000);
-		return () => clearInterval(timer);
-	}, []);
+		if (!hasActiveProcessing) return;
+		const timer = globalThis.setInterval(() => forceTick((t) => t + 1), 5000);
+		return () => globalThis.clearInterval(timer);
+	}, [hasActiveProcessing]);
+
+	useEffect(() => {
+		void searchQuery;
+		setVisibleLimit(SEARCH_BATCH_SIZE);
+	}, [searchQuery]);
 	const [showSettings, setShowSettings] = useState(false);
 	const [localProvider, setLocalProvider] = useState<AIProvider>("gemini");
 	const [localUrl, setLocalUrl] = useState("");
@@ -214,6 +231,21 @@ export function SimplePopupView() {
 		localMonitoredFolderId,
 	]);
 
+	const folderById = useMemo(() => {
+		const map = new Map<string, FolderType>();
+		for (const folder of folders) {
+			map.set(folder.id, folder);
+		}
+		return map;
+	}, [folders]);
+
+	const effectiveFolderId = useMemo(() => {
+		if (settings.monitoredFolderId) {
+			return settings.monitoredFolderId;
+		}
+		return folders.find((f) => f.name.toLowerCase() === "tosort")?.id ?? "";
+	}, [settings.monitoredFolderId, folders]);
+
 	// Filter bookmarks by search query
 	const filteredBookmarks = useMemo(() => {
 		if (!searchQuery.trim()) {
@@ -231,6 +263,27 @@ export function SimplePopupView() {
 			return terms.every((term) => text.includes(term));
 		});
 	}, [bookmarks, searchQuery]);
+
+	const visibleBookmarks = useMemo(() => {
+		if (!searchQuery.trim()) {
+			return filteredBookmarks;
+		}
+		return filteredBookmarks.slice(0, visibleLimit);
+	}, [filteredBookmarks, searchQuery, visibleLimit]);
+
+	const visibleBookmarkRows = useMemo(
+		() =>
+			visibleBookmarks.map((bm) => ({
+				bm,
+				urlInfo: parseUrlDisplayInfo(bm.url),
+			})),
+		[visibleBookmarks],
+	);
+
+	const remainingMatchCount = Math.max(
+		0,
+		filteredBookmarks.length - visibleBookmarks.length,
+	);
 
 	const actualFailedCount = useMemo(() => {
 		return bookmarks.filter((b) => b.aiFailed).length;
@@ -821,7 +874,10 @@ export function SimplePopupView() {
 										type="text"
 										placeholder="Search bookmarks by title, URL or tag..."
 										value={searchQuery}
-										onChange={(e) => setSearchQuery(e.target.value)}
+										onChange={(e) => {
+											setSearchQuery(e.target.value);
+											setVisibleLimit(SEARCH_BATCH_SIZE);
+										}}
 										className="w-full pl-9 pr-4 py-2 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl text-xs focus:ring-2 focus:ring-blue-500 focus:bg-white dark:focus:bg-gray-800 outline-none text-gray-900 dark:text-white transition-all"
 									/>
 								</>
@@ -844,9 +900,8 @@ export function SimplePopupView() {
 									</span>
 								</li>
 							) : (
-								filteredBookmarks.map((bm) => {
-									const safeUrl = getSafeHttpUrl(bm.url);
-									const faviconUrl = getFaviconUrl(bm.url);
+								visibleBookmarkRows.map(({ bm, urlInfo }) => {
+									const { safeUrl, faviconUrl, domainName } = urlInfo;
 									return (
 										<li
 											key={bm.id}
@@ -925,7 +980,7 @@ export function SimplePopupView() {
 														)}
 													</div>
 													<span className="text-[10px] text-text-muted truncate block mt-0.5">
-														{parseDomainName(bm.url)}
+														{domainName}
 													</span>
 												</div>
 											</button>
@@ -933,12 +988,6 @@ export function SimplePopupView() {
 											{/* Sibling controls */}
 											<div className="flex items-center gap-2 shrink-0">
 												{(() => {
-													const effectiveFolderId =
-														settings.monitoredFolderId ||
-														folders.find(
-															(f) => f.name.toLowerCase() === "tosort",
-														)?.id ||
-														"";
 													const isUnorganized =
 														settings.autoOrganizeEnabled &&
 														effectiveFolderId !== "" &&
@@ -997,7 +1046,7 @@ export function SimplePopupView() {
 												{bm.folderId && (
 													<span className="text-[9px] font-bold bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 px-1.5 py-0.5 rounded-md flex items-center gap-1 shrink-0">
 														<Folder size={8} aria-hidden="true" />
-														{folders.find((f) => f.id === bm.folderId)?.name}
+														{folderById.get(bm.folderId)?.name}
 													</span>
 												)}
 
@@ -1044,6 +1093,18 @@ export function SimplePopupView() {
 								})
 							)}
 						</ul>
+
+						{remainingMatchCount > 0 && (
+							<button
+								type="button"
+								onClick={() =>
+									setVisibleLimit((prev) => prev + SEARCH_BATCH_SIZE)
+								}
+								className="w-full py-2 px-3 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-xs font-semibold text-gray-700 dark:text-gray-200 transition-colors cursor-pointer"
+							>
+								Show more ({remainingMatchCount} remaining)
+							</button>
+						)}
 					</div>
 				)}
 			</div>
