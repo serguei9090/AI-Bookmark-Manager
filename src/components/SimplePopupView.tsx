@@ -30,6 +30,7 @@ import {
 	parseDomainName,
 } from "../utils/urlUtils";
 import { ActionMenu, type ActionMenuPosition } from "./ui/ActionMenu";
+import { ChipAction } from "./ui/ChipAction";
 import { FormField } from "./ui/FormField";
 import { IconButton } from "./ui/IconButton";
 import { ToggleSwitch } from "./ui/ToggleSwitch";
@@ -320,14 +321,15 @@ export function SimplePopupView() {
 			{/* HEADER SECTION */}
 			<div className="flex items-center justify-between border-b border-gray-200 dark:border-gray-800 pb-3 mb-4">
 				{showSettings ? (
-					<button
-						type="button"
+					<ChipAction
+						variant="ghost"
+						size="sm"
 						onClick={() => setShowSettings(false)}
-						className="flex items-center gap-1.5 text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer"
+						className="px-1.5 text-gray-500 dark:text-gray-400 hover:text-blue-600 dark:hover:text-blue-400"
 					>
 						<ArrowLeft size={14} />
 						<span>Back to search</span>
-					</button>
+					</ChipAction>
 				) : (
 					<div className="flex items-center gap-2">
 						<span className="w-2.5 h-2.5 rounded-full bg-blue-600 animate-pulse"></span>
@@ -513,27 +515,29 @@ export function SimplePopupView() {
 										Model Selection
 									</label>
 									<div className="flex items-center gap-1.5">
-										<button
-											type="button"
+										<ChipAction
+											variant="emerald"
+											size="xs"
 											onClick={handleTestConnection}
 											disabled={isTesting}
-											className="px-1.5 py-0.5 text-[9px] font-semibold bg-action-emerald-bg hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-action-emerald-fg rounded border border-action-emerald-border transition-all cursor-pointer flex items-center gap-0.5 disabled:opacity-50 active:scale-95 shadow-sm"
+											className="px-2 text-[10px] active:scale-95"
 										>
 											{isTesting ? "Testing..." : "Test Connection"}
-										</button>
-										<button
-											type="button"
+										</ChipAction>
+										<ChipAction
+											variant="blue"
+											size="xs"
 											onClick={handleFetchModels}
 											disabled={isFetching}
-											className="px-1.5 py-0.5 text-[9px] font-semibold bg-action-blue-bg hover:bg-blue-100 dark:hover:bg-blue-900/60 text-action-blue-fg rounded border border-action-blue-border transition-all cursor-pointer flex items-center gap-0.5 disabled:opacity-50 active:scale-95 shadow-sm"
+											className="px-2 text-[10px] bg-action-blue-bg hover:bg-blue-100 dark:hover:bg-blue-900/60 text-action-blue-fg border border-action-blue-border active:scale-95 shadow-sm"
 											title="Fetch live model list"
 										>
 											<RefreshCw
-												size={8}
+												size={10}
 												className={isFetching ? "animate-spin" : ""}
 											/>
 											{isFetching ? "Fetching..." : "Auto-Fetch"}
-										</button>
+										</ChipAction>
 									</div>
 								</div>
 
@@ -696,8 +700,9 @@ export function SimplePopupView() {
 													<span className="text-[10px] text-gray-700 dark:text-gray-200 truncate flex-1 font-medium">
 														{bm.title}
 													</span>
-													<button
-														type="button"
+													<ChipAction
+														variant="blue"
+														size="xs"
 														onClick={() =>
 															triggerAutoOrganize(
 																bm.id,
@@ -707,10 +712,10 @@ export function SimplePopupView() {
 																true,
 															)
 														}
-														className="text-[9px] font-bold bg-blue-50 hover:bg-blue-100 text-blue-700 dark:bg-blue-950/30 dark:text-blue-400 dark:hover:bg-blue-900/30 px-1.5 py-0.5 rounded cursor-pointer transition-all active:scale-95 shrink-0"
+														className="font-bold active:scale-95"
 													>
 														Retry
-													</button>
+													</ChipAction>
 												</div>
 											))}
 										</div>
@@ -785,20 +790,22 @@ export function SimplePopupView() {
 									</span>
 								</div>
 								<div className="flex items-center gap-1.5 shrink-0">
-									<button
-										type="button"
+									<ChipAction
+										variant="primary"
+										size="xs"
 										onClick={handleRetryAllFailed}
-										className="text-[10px] font-bold bg-blue-600 hover:bg-blue-700 text-white px-2.5 py-1 rounded-lg transition-colors cursor-pointer"
+										className="px-2.5 font-bold rounded-lg"
 									>
 										Retry All
-									</button>
-									<button
-										type="button"
+									</ChipAction>
+									<ChipAction
+										variant="neutral"
+										size="xs"
 										onClick={() => setShowSettings(true)}
-										className="text-[10px] font-bold bg-gray-200 hover:bg-gray-300 dark:bg-gray-800 dark:hover:bg-gray-700 text-text-secondary px-2 py-1 rounded-lg transition-colors cursor-pointer"
+										className="font-bold rounded-lg"
 									>
 										View
-									</button>
+									</ChipAction>
 								</div>
 							</div>
 						)}
@@ -967,9 +974,10 @@ export function SimplePopupView() {
 																className="text-red-500 shrink-0"
 																title="AI Auto-Organize Failed"
 															/>
-															<button
-																type="button"
-																className="text-[9px] font-bold bg-red-50 hover:bg-red-100 text-red-700 dark:bg-red-950/30 dark:text-red-400 dark:hover:bg-red-900/30 px-1.5 py-0.5 rounded cursor-pointer transition-all active:scale-95 shrink-0 flex items-center gap-0.5"
+															<ChipAction
+																variant="danger"
+																size="xs"
+																className="font-bold active:scale-95 gap-0.5"
 																title="Click to retry AI auto-organization"
 																onClick={(e) => {
 																	e.preventDefault();
@@ -984,11 +992,11 @@ export function SimplePopupView() {
 																}}
 															>
 																<RefreshCw
-																	size={8}
+																	size={9}
 																	className="animate-spin-hover"
 																/>
 																<span>Retry</span>
-															</button>
+															</ChipAction>
 														</div>
 													);
 												})()}
@@ -1050,15 +1058,16 @@ export function SimplePopupView() {
 
 			{/* FOOTER AREA */}
 			{!showSettings && (
-				<div className="border-t border-gray-200 dark:border-gray-800 pt-3 mt-4 flex items-center justify-center flex-shrink-0">
-					<button
-						type="button"
+				<div className="border-t border-gray-200 dark:border-gray-800 pt-2.5 mt-3 flex items-center justify-center flex-shrink-0">
+					<ChipAction
+						variant="ghost"
+						size="sm"
 						onClick={() => handleOpenDashboard()}
-						className="flex items-center justify-center gap-1 text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 transition-colors cursor-pointer"
+						className="text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300"
 					>
 						<LayoutGrid size={12} />
 						<span>Open Full Manager Dashboard</span>
-					</button>
+					</ChipAction>
 				</div>
 			)}
 		</div>

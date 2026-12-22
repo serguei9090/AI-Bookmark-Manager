@@ -1555,7 +1555,7 @@ export function ToolsView() {
 																				target="_blank"
 																				rel="noopener noreferrer"
 																				aria-label={`Open ${bm.title} in new tab`}
-																				className="p-1.8 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg hover:bg-gray-50 hover:text-blue-500 text-gray-500 dark:text-gray-400 cursor-pointer flex items-center justify-center"
+																				className="min-w-6 min-h-6 p-1.8 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg hover:bg-gray-50 hover:text-blue-500 text-gray-500 dark:text-gray-400 cursor-pointer inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
 																				title="Open Link Manually"
 																			>
 																				<ExternalLink
