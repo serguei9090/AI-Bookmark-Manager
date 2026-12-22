@@ -884,12 +884,18 @@ export function OrganizeView() {
 	return (
 		<div className="h-full flex gap-6 overflow-hidden max-w-7xl mx-auto">
 			{/* LEFT SIDEBAR: Live Chrome Folder Tree */}
-			<aside className="w-80 flex-shrink-0 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-4 flex flex-col h-[calc(100vh-80px)] shadow-sm">
+			<aside
+				aria-labelledby="folder-tree-heading"
+				className="w-80 flex-shrink-0 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-4 flex flex-col h-[calc(100vh-80px)] shadow-sm"
+			>
 				<div className="flex items-center justify-between pb-3 border-b border-gray-100 dark:border-gray-800 mb-4 shrink-0">
-					<h3 className="font-bold text-sm dark:text-white flex items-center gap-1.5">
+					<h2
+						id="folder-tree-heading"
+						className="font-bold text-sm dark:text-white flex items-center gap-1.5"
+					>
 						<Folder size={16} className="text-blue-500" />
 						Live Chrome Folder Tree
-					</h3>
+					</h2>
 					<button
 						type="button"
 						onClick={() => {
@@ -1026,12 +1032,18 @@ export function OrganizeView() {
 			</aside>
 
 			{/* MAIN WORKSPACE: Bookmarks Dense List Rows */}
-			<main className="flex-1 flex flex-col bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5 h-[calc(100vh-80px)] overflow-hidden shadow-sm">
+			<section
+				aria-labelledby="organize-workspace-heading"
+				className="flex-1 flex flex-col bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5 h-[calc(100vh-80px)] overflow-hidden shadow-sm"
+			>
 				{/* HEADER CONTROLS */}
 				<div className="flex flex-col gap-4 border-b border-gray-100 dark:border-gray-800 pb-4 shrink-0">
 					<div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
 						<div>
-							<h2 className="text-xl font-bold dark:text-white flex items-center gap-2">
+							<h2
+								id="organize-workspace-heading"
+								className="text-xl font-bold dark:text-white flex items-center gap-2"
+							>
 								Reorganize Workspace
 								{selectedFolderFilter !== "all" && (
 									<span className="text-xs font-normal text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 px-2 py-0.5 rounded-md">
@@ -1718,7 +1730,7 @@ export function OrganizeView() {
 						</div>
 					</div>
 				)}
-			</main>
+			</section>
 
 			{/* REORGANIZE CONFIRMATION MODAL */}
 			{reorganizeConfirm && (

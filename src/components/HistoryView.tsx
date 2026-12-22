@@ -74,9 +74,9 @@ export function HistoryView() {
 							className="text-gray-300 dark:text-gray-700 mb-3"
 							size={48}
 						/>
-						<h4 className="font-bold text-gray-800 dark:text-gray-100 text-base">
+						<h3 className="font-bold text-gray-800 dark:text-gray-100 text-base">
 							No change logs recorded
-						</h4>
+						</h3>
 						<p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-xs text-center leading-relaxed">
 							Modifications to your bookmarks or folders will appear here as
 							snapshots. You can revert back anytime.

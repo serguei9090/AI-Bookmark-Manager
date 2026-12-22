@@ -619,9 +619,9 @@ export function BookmarksView() {
 							className="text-gray-300 dark:text-gray-700 mb-3"
 							size={40}
 						/>
-						<h4 className="font-semibold text-gray-700 dark:text-gray-300 text-sm">
+						<h3 className="font-semibold text-gray-700 dark:text-gray-300 text-sm">
 							No bookmarks displayable
-						</h4>
+						</h3>
 						<p className="text-xs text-text-muted mt-1">
 							Try adjusting your search criteria or directory filter.
 						</p>

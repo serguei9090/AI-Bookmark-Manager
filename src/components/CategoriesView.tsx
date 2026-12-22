@@ -602,9 +602,9 @@ export function CategoriesView() {
 					size={20}
 				/>
 				<div>
-					<h4 className="font-semibold text-amber-900 dark:text-amber-400 text-sm">
+					<h3 className="font-semibold text-amber-900 dark:text-amber-400 text-sm">
 						AI Blueprint Context Definition Layer
-					</h4>
+					</h3>
 					<p className="text-xs text-amber-700 dark:text-amber-300 mt-1 leading-relaxed">
 						This is your AI folder blueprint. Changes here only affect how the
 						AI sorts bookmarks (by defining categories and prompt contexts) —
