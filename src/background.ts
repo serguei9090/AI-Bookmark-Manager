@@ -26,6 +26,7 @@ import { decryptSettings } from "./utils/crypto";
 import { debugLog } from "./utils/debugLog";
 import { DEFAULT_LINK_PROBE_TIMEOUT_MS, probeLink } from "./utils/linkProbe";
 import { redactSecrets } from "./utils/redactSecrets";
+import { validatePublicHttpUrl } from "./utils/urlUtils";
 
 type FolderRef = { id: string; name: string };
 type StoredSettings = Partial<Settings> & Record<string, unknown>;
@@ -562,10 +563,43 @@ chrome.bookmarks.onMoved.addListener((id, moveInfo) => {
 	});
 });
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+	if (!message || typeof message !== "object") {
+		return;
+	}
 	if (message.type === "CHECK_LINK") {
-		const { url, timeoutMs = DEFAULT_LINK_PROBE_TIMEOUT_MS } = message;
-		probeLink(url, { timeoutMs })
+		if (!chrome.runtime?.id || sender?.id !== chrome.runtime.id) {
+			sendResponse({
+				alive: false,
+				status: 403,
+				message: "Blocked: Unauthorized sender",
+			});
+			return false;
+		}
+		if (typeof message.url !== "string") {
+			sendResponse({
+				alive: false,
+				status: 400,
+				message: "Blocked: Invalid URL",
+			});
+			return false;
+		}
+		const validation = validatePublicHttpUrl(message.url);
+		if (!validation.valid || !validation.url) {
+			sendResponse({
+				alive: false,
+				status: 403,
+				message: validation.reason ?? "Blocked: Restricted URL",
+			});
+			return false;
+		}
+		const timeoutMs =
+			typeof message.timeoutMs === "number" &&
+			Number.isFinite(message.timeoutMs) &&
+			message.timeoutMs > 0
+				? message.timeoutMs
+				: DEFAULT_LINK_PROBE_TIMEOUT_MS;
+		probeLink(validation.url, { timeoutMs })
 			.then((result) => sendResponse(result))
 			.catch((err) =>
 				sendResponse({
