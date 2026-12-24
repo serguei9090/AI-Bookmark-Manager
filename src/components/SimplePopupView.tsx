@@ -372,23 +372,26 @@ export function SimplePopupView() {
 	return (
 		<div className="h-full flex flex-col bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 font-sans transition-colors duration-300">
 			{/* HEADER SECTION */}
-			<div className="flex items-center justify-between border-b border-gray-200 dark:border-gray-800 pb-3 mb-4">
+			<header className="flex items-center justify-between border-b border-gray-200 dark:border-gray-800 pb-3 mb-4">
 				{showSettings ? (
-					<ChipAction
-						variant="ghost"
-						size="sm"
-						onClick={() => setShowSettings(false)}
-						className="px-1.5 text-gray-500 dark:text-gray-400 hover:text-blue-600 dark:hover:text-blue-400"
-					>
-						<ArrowLeft size={14} />
-						<span>Back to search</span>
-					</ChipAction>
+					<div className="flex items-center gap-2">
+						<h1 className="sr-only">AI Bookmarks</h1>
+						<ChipAction
+							variant="ghost"
+							size="sm"
+							onClick={() => setShowSettings(false)}
+							className="px-1.5 text-gray-500 dark:text-gray-400 hover:text-blue-600 dark:hover:text-blue-400"
+						>
+							<ArrowLeft size={14} aria-hidden="true" />
+							<span>Back to search</span>
+						</ChipAction>
+					</div>
 				) : (
 					<div className="flex items-center gap-2">
 						<span className="w-2.5 h-2.5 rounded-full bg-blue-600 animate-pulse"></span>
-						<span className="font-bold text-xs text-text-muted uppercase tracking-widest">
+						<h1 className="font-bold text-xs text-text-muted uppercase tracking-widest">
 							{searchQuery ? "Search Results" : "Recently added"}
-						</span>
+						</h1>
 					</div>
 				)}
 
@@ -428,20 +431,20 @@ export function SimplePopupView() {
 						/>
 					</IconButton>
 				</div>
-			</div>
+			</header>
 
 			{/* BODY CONTENT AREA */}
-			<div className="flex-1 overflow-y-auto">
+			<main className="flex-1 overflow-y-auto">
 				{showSettings ? (
 					/* COMPACT SETTINGS VIEW */
 					<form
 						onSubmit={handleSaveSettings}
 						className="space-y-4 pr-1 animate-fade-in"
 					>
-						<h3 className="font-bold text-sm text-gray-900 dark:text-white mb-2 flex items-center gap-1.5">
+						<h2 className="font-bold text-sm text-gray-900 dark:text-white mb-2 flex items-center gap-1.5">
 							<Settings size={16} className="text-blue-500" />
 							Popup Parameters
-						</h3>
+						</h2>
 
 						<div className="space-y-3">
 							<div>
@@ -1115,7 +1118,7 @@ export function SimplePopupView() {
 						)}
 					</div>
 				)}
-			</div>
+			</main>
 
 			{/* FOOTER AREA */}
 			{!showSettings && (
