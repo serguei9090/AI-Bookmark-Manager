@@ -24,9 +24,12 @@ import {
 	parseDomainName,
 	parseUrlDisplayInfo,
 } from "../utils/urlUtils";
+import { ChipAction } from "./ui/ChipAction";
 import { FormField } from "./ui/FormField";
 import { IconButton } from "./ui/IconButton";
+import { LiveRegion } from "./ui/LiveRegion";
 import { ModalDialog } from "./ui/ModalDialog";
+import { ProgressBar } from "./ui/ProgressBar";
 
 export function BookmarksView() {
 	const {
@@ -394,14 +397,14 @@ export function BookmarksView() {
 								%
 							</span>
 						</div>
-						<div className="w-full bg-gray-100 dark:bg-gray-800 h-2 rounded-full overflow-hidden">
-							<div
-								className="bg-gradient-to-r from-purple-500 to-blue-500 h-full transition-all duration-300"
-								style={{
-									width: `${bulkProgress.total > 0 ? (bulkProgress.done / bulkProgress.total) * 100 : 0}%`,
-								}}
-							/>
-						</div>
+						<ProgressBar
+							value={bulkProgress.done}
+							max={bulkProgress.total}
+							ariaLabel="Bulk bookmark summarization progress"
+							valueText={`Summarizing ${bulkProgress.done} of ${bulkProgress.total} bookmarks`}
+							trackClassName="w-full bg-gray-100 dark:bg-gray-800 h-2 rounded-full overflow-hidden"
+							fillClassName="bg-gradient-to-r from-purple-500 to-blue-500 h-full transition-all duration-300"
+						/>
 					</div>
 				)}
 			</div>
@@ -636,9 +639,9 @@ export function BookmarksView() {
 							className="text-gray-300 dark:text-gray-700 mb-3"
 							size={40}
 						/>
-						<h4 className="font-semibold text-gray-700 dark:text-gray-300 text-sm">
+						<h3 className="font-semibold text-gray-700 dark:text-gray-300 text-sm">
 							No bookmarks displayable
-						</h4>
+						</h3>
 						<p className="text-xs text-text-muted mt-1">
 							Try adjusting your search criteria or directory filter.
 						</p>
@@ -713,20 +716,28 @@ export function BookmarksView() {
 
 												if (isProcessing) {
 													return (
-														<span
+														<LiveRegion
+															as="span"
+															politeness="polite"
+															role="status"
 															className="text-[10px] font-bold bg-blue-50 text-blue-700 dark:bg-blue-950/30 dark:text-blue-400 px-1.5 py-0.5 rounded shrink-0 flex items-center gap-1 ml-1.5"
 															title="AI Auto-Organize is processing this bookmark."
 														>
-															<Loader2 size={12} className="animate-spin" />
+															<Loader2
+																size={12}
+																aria-hidden="true"
+																className="animate-spin"
+															/>
 															<span>Processing…</span>
-														</span>
+														</LiveRegion>
 													);
 												}
 
 												return (
-													<button
-														type="button"
-														className="text-[10px] font-bold bg-red-50 hover:bg-red-100 text-red-700 dark:bg-red-950/30 dark:text-red-400 dark:hover:bg-red-900/30 px-1.5 py-0.5 rounded cursor-pointer transition-all active:scale-95 shrink-0 flex items-center gap-1 ml-1.5"
+													<ChipAction
+														variant="danger"
+														size="xs"
+														className="font-bold active:scale-95 ml-1.5"
 														title="AI Auto-Organize Failed. Click to retry."
 														onClick={(e) => {
 															e.preventDefault();
@@ -742,7 +753,7 @@ export function BookmarksView() {
 													>
 														<AlertCircle size={12} className="text-red-500" />
 														<span>Retry</span>
-													</button>
+													</ChipAction>
 												);
 											})()}
 										</div>
@@ -760,15 +771,16 @@ export function BookmarksView() {
 											{bm.tags.map((tag) => (
 												<span
 													key={tag}
-													className="inline-flex items-center gap-1 text-[11px] font-semibold text-gray-600 dark:text-gray-300 bg-gray-100 dark:bg-gray-800 px-2 py-0.5 rounded-md transition-colors group/tag relative"
+													className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-gray-600 dark:text-gray-300 bg-gray-100 dark:bg-gray-800 pl-1 pr-0.5 py-0 rounded-md transition-colors group/tag relative"
 												>
-													<button
-														type="button"
+													<ChipAction
+														variant="ghost"
+														size="xs"
 														onClick={() => setSearch(tag)}
-														className="cursor-pointer hover:underline bg-transparent border-0 p-0 text-inherit font-inherit text-[11px] font-semibold text-gray-700 dark:text-gray-300 inline"
+														className="px-1 py-0 text-[11px] text-gray-700 dark:text-gray-300 hover:bg-transparent dark:hover:bg-transparent hover:underline rounded-md"
 													>
 														#{tag}
-													</button>
+													</ChipAction>
 													<IconButton
 														ariaLabel={`Remove tag #${tag} from ${bm.title}`}
 														onClick={(e) => {
@@ -776,7 +788,7 @@ export function BookmarksView() {
 															const newTags = bm.tags.filter((t) => t !== tag);
 															updateBookmark(bm.id, { tags: newTags });
 														}}
-														className="opacity-0 group-hover/tag:opacity-100 text-gray-400 hover:text-red-500 transition-all ml-1 font-bold text-xs cursor-pointer focus:opacity-100"
+														className="opacity-0 group-hover/tag:opacity-100 group-focus-within/tag:opacity-100 focus-visible:opacity-100 text-gray-400 hover:text-red-500 rounded-md transition-all font-bold text-xs cursor-pointer"
 														title={`Remove tag #${tag}`}
 													>
 														×
@@ -840,16 +852,17 @@ export function BookmarksView() {
 													</FormField>
 												</form>
 											) : (
-												<button
-													type="button"
+												<ChipAction
+													variant="blue"
+													size="xs"
 													onClick={() => {
 														setEditingTagsId(bm.id);
 														setTagInputValue("");
 													}}
-													className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 px-2 py-0.5 rounded-md hover:bg-blue-100 dark:hover:bg-blue-900/30 transition-colors cursor-pointer"
+													className="gap-0.5 rounded-md"
 												>
 													＋ Add tag
-												</button>
+												</ChipAction>
 											)}
 										</div>
 
