@@ -613,6 +613,262 @@ export async function setStorageItem(
 	localStorage.setItem(key, JSON.stringify(value));
 }
 
+const resolveBatchFolderChromeParentId = (
+	folder: Folder,
+	folderById: ReadonlyMap<string, Folder>,
+	idMap: Readonly<Record<string, string>>,
+): string => {
+	if (folder.parentId && folderById.has(folder.parentId)) {
+		const mappedParentId = idMap[folder.parentId];
+		return mappedParentId ? mappedParentId : safeParentId(null);
+	}
+	return safeParentId(folder.parentId);
+};
+
+const formatBatchAddFoldersDescription = (
+	createdCount: number,
+	firstCreatedName: string,
+	customDescription?: string,
+): string => {
+	if (customDescription) return customDescription;
+	if (createdCount === 1) return `Added folder: ${firstCreatedName}`;
+	return `Added ${createdCount} folders`;
+};
+
+/**
+ * Create missing folders in Chrome level-by-level with bounded concurrency and
+ * a single `bm_metadata_folders` storage write.
+ * Returns a map from each requested blueprint folder ID to its new Chrome ID,
+ * or `""` when Chrome fails to create that folder.
+ */
+export async function createFoldersInChromeBatch(
+	foldersToCreate: readonly Folder[],
+	batchSize: number = CHROME_API_BATCH_SIZE,
+): Promise<Record<string, string>> {
+	if (foldersToCreate.length === 0) {
+		return {};
+	}
+
+	const folderById = new Map<string, Folder>();
+	for (const folder of foldersToCreate) {
+		folderById.set(folder.id, folder);
+	}
+
+	const idMap: Record<string, string> = {};
+	const createdMeta: Record<string, FolderMetaItem> = {};
+	let pendingFolders = [...foldersToCreate];
+
+	while (pendingFolders.length > 0) {
+		let { ready, nextPending } = partitionReadyFolders(
+			pendingFolders,
+			idMap,
+			folderById,
+		);
+
+		if (ready.length === 0) {
+			ready = [pendingFolders[0]];
+			nextPending = pendingFolders.slice(1);
+		}
+
+		await runInBatches(
+			ready,
+			async (folder) => {
+				const parentId = resolveBatchFolderChromeParentId(
+					folder,
+					folderById,
+					idMap,
+				);
+				const created = await createChromeBookmark({
+					parentId,
+					title: folder.name,
+				});
+				if (!created) {
+					console.error("Failed to create folder:", chrome.runtime.lastError);
+					idMap[folder.id] = "";
+					return;
+				}
+				idMap[folder.id] = created.id;
+				createdMeta[created.id] = {
+					promptContext: folder.promptContext ?? "",
+				};
+			},
+			batchSize,
+		);
+
+		pendingFolders = nextPending;
+	}
+
+	if (Object.keys(createdMeta).length > 0) {
+		const currentMeta =
+			(await getStorageItem<Record<string, FolderMetaItem>>(
+				"bm_metadata_folders",
+			)) ?? {};
+		const mergedMeta: Record<string, FolderMetaItem> = {
+			...currentMeta,
+			...createdMeta,
+		};
+		await setStorageItem("bm_metadata_folders", mergedMeta);
+	}
+
+	return idMap;
+}
+
+const createFoldersInSandboxBatch = (
+	foldersToCreate: readonly Folder[],
+): {
+	readonly idMap: Record<string, string>;
+	readonly createdFolders: Folder[];
+	readonly createdMeta: Record<string, FolderMetaItem>;
+} => {
+	const folderById = new Map<string, Folder>();
+	for (const folder of foldersToCreate) {
+		folderById.set(folder.id, folder);
+	}
+
+	const idMap: Record<string, string> = {};
+	const createdFolders: Folder[] = [];
+	const createdMeta: Record<string, FolderMetaItem> = {};
+	let pendingFolders = [...foldersToCreate];
+
+	while (pendingFolders.length > 0) {
+		let { ready, nextPending } = partitionReadyFolders(
+			pendingFolders,
+			idMap,
+			folderById,
+		);
+
+		if (ready.length === 0) {
+			ready = [pendingFolders[0]];
+			nextPending = pendingFolders.slice(1);
+		}
+
+		for (const folder of ready) {
+			const newId = crypto.randomUUID();
+			let resolvedParentId: string | null = folder.parentId;
+			if (folder.parentId && folderById.has(folder.parentId)) {
+				resolvedParentId = idMap[folder.parentId] ?? null;
+			}
+			idMap[folder.id] = newId;
+			createdFolders.push({
+				id: newId,
+				parentId: resolvedParentId,
+				name: folder.name,
+				promptContext: folder.promptContext ?? "",
+			});
+			createdMeta[newId] = {
+				promptContext: folder.promptContext ?? "",
+			};
+		}
+
+		pendingFolders = nextPending;
+	}
+
+	return { idMap, createdFolders, createdMeta };
+};
+
+export interface RunBatchAddFoldersOptions {
+	readonly foldersToCreate: readonly Folder[];
+	readonly description?: string;
+	readonly isExtensionEnv?: boolean;
+	readonly batchSize?: number;
+	readonly getBookmarks: () => readonly Bookmark[];
+	readonly getFolders: () => readonly Folder[];
+	readonly setReconciling: (value: boolean) => void;
+	readonly loadData: () => Promise<{
+		bookmarks: Bookmark[];
+		folders: Folder[];
+	}>;
+	readonly setFoldersState: (nextFolders: Folder[]) => void;
+	readonly pushHistory: (
+		description: string,
+		beforeBookmarks: readonly Bookmark[],
+		beforeFolders: readonly Folder[],
+		afterBookmarks: readonly Bookmark[],
+		afterFolders: readonly Folder[],
+	) => void;
+}
+
+export async function runBatchAddFolders(
+	options: RunBatchAddFoldersOptions,
+): Promise<Record<string, string>> {
+	const {
+		foldersToCreate,
+		description,
+		isExtensionEnv = isExtension,
+		batchSize = CHROME_API_BATCH_SIZE,
+		getBookmarks,
+		getFolders,
+		setReconciling,
+		loadData,
+		setFoldersState,
+		pushHistory,
+	} = options;
+
+	if (foldersToCreate.length === 0) {
+		return {};
+	}
+
+	const prevBookmarks = getBookmarks();
+	const prevFolders = getFolders();
+
+	if (isExtensionEnv) {
+		setReconciling(true);
+		try {
+			const idMap = await createFoldersInChromeBatch(
+				foldersToCreate,
+				batchSize,
+			);
+			const createdEntries = foldersToCreate.filter((f) =>
+				Boolean(idMap[f.id]),
+			);
+			if (createdEntries.length > 0) {
+				const loaded = await loadData();
+				pushHistory(
+					formatBatchAddFoldersDescription(
+						createdEntries.length,
+						createdEntries[0].name,
+						description,
+					),
+					prevBookmarks,
+					prevFolders,
+					loaded.bookmarks,
+					loaded.folders,
+				);
+			}
+			return idMap;
+		} finally {
+			setReconciling(false);
+		}
+	}
+
+	const { idMap, createdFolders, createdMeta } =
+		createFoldersInSandboxBatch(foldersToCreate);
+	const nextFolders = [...prevFolders, ...createdFolders];
+	setFoldersState(nextFolders);
+	pushHistory(
+		formatBatchAddFoldersDescription(
+			createdFolders.length,
+			createdFolders[0].name,
+			description,
+		),
+		prevBookmarks,
+		prevFolders,
+		prevBookmarks,
+		nextFolders,
+	);
+
+	const currentMeta =
+		(await getStorageItem<Record<string, FolderMetaItem>>(
+			"bm_metadata_folders",
+		)) ?? {};
+	await setStorageItem("bm_metadata_folders", {
+		...currentMeta,
+		...createdMeta,
+	});
+
+	return idMap;
+}
+
 export type BulkBookmarkMetadataUpdate = {
 	summary: string;
 	tags: string[];
@@ -927,6 +1183,10 @@ type AppContextType = {
 	bulkDeleteBookmarks: (ids: string[], description: string) => void;
 	updateFolder: (id: string, updates: Partial<Folder>) => void;
 	addFolder: (folder: Omit<Folder, "id"> & { id?: string }) => Promise<string>;
+	batchAddFolders: (
+		foldersToCreate: readonly Folder[],
+		description?: string,
+	) => Promise<Record<string, string>>;
 	deleteFolder: (id: string) => void;
 	bulkDeleteFolders: (ids: string[], description: string) => void;
 	addAiFolder: (folder: Folder) => void;
@@ -2135,6 +2395,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 		[loadData, pushHistory],
 	);
 
+	const batchAddFolders = useCallback(
+		(
+			foldersToCreate: readonly Folder[],
+			description?: string,
+		): Promise<Record<string, string>> => {
+			return runBatchAddFolders({
+				foldersToCreate,
+				description,
+				getBookmarks: () => bookmarksRef.current,
+				getFolders: () => foldersRef.current,
+				setReconciling: (value) => {
+					isReconcilingRef.current = value;
+				},
+				loadData,
+				setFoldersState: (nextFolders) => {
+					foldersRef.current = nextFolders;
+					setFolders(nextFolders);
+				},
+				pushHistory,
+			});
+		},
+		[loadData, pushHistory],
+	);
+
 	const updateFolder = (id: string, updates: Partial<Folder>) => {
 		const prevBookmarks = bookmarksRef.current;
 		const prevFolders = foldersRef.current;
@@ -3103,6 +3387,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 				bulkDeleteBookmarks,
 				updateFolder,
 				addFolder,
+				batchAddFolders,
 				deleteFolder,
 				bulkDeleteFolders,
 				addAiFolder,
