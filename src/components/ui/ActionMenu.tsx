@@ -242,10 +242,10 @@ export function ActionMenu({
 					setOpenState(!isOpen);
 				}}
 				onKeyDown={handleTriggerKeyDown}
-				className={
+				className={`min-w-6 min-h-6 inline-flex items-center justify-center ${
 					triggerClassName ??
 					"p-1 rounded-lg text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors cursor-pointer"
-				}
+				}`}
 			>
 				{triggerIcon ?? <MoreVertical size={14} aria-hidden="true" />}
 			</button>

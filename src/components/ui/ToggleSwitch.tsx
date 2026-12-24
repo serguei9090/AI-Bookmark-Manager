@@ -19,7 +19,7 @@ export type ToggleSwitchProps = ToggleSwitchAccessibleName &
 	}>;
 
 const TRACK_SIZE_CLASSES: Readonly<Record<"sm" | "md", string>> = {
-	sm: "w-10 h-5 px-0.5",
+	sm: "w-10 h-6 px-0.5",
 	md: "w-12 h-6 px-1",
 };
 
@@ -54,7 +54,7 @@ export function ToggleSwitch({
 			aria-labelledby={ariaLabelledBy}
 			disabled={disabled}
 			onClick={() => onChange(!checked)}
-			className={`${trackSize} rounded-full transition-colors flex items-center cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${trackColor} ${className}`.trim()}
+			className={`${trackSize} rounded-full transition-colors flex items-center cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 ${trackColor} ${className}`.trim()}
 		>
 			<div
 				aria-hidden="true"
