@@ -1207,7 +1207,6 @@ export function ToolsView() {
 												)}
 											</div>
 										</div>
-
 										{/* Audit & Rescan Buttons */}
 										<div className="flex gap-2">
 											{scanState === "scanning" ? (

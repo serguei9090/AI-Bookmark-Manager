@@ -27,6 +27,8 @@ import {
 import { ChipAction } from "./ui/ChipAction";
 import { FormField } from "./ui/FormField";
 import { IconButton } from "./ui/IconButton";
+import { LiveRegion } from "./ui/LiveRegion";
+import { ProgressBar } from "./ui/ProgressBar";
 
 export function BookmarksView() {
 	const {
@@ -392,14 +394,14 @@ export function BookmarksView() {
 								%
 							</span>
 						</div>
-						<div className="w-full bg-gray-100 dark:bg-gray-800 h-2 rounded-full overflow-hidden">
-							<div
-								className="bg-gradient-to-r from-purple-500 to-blue-500 h-full transition-all duration-300"
-								style={{
-									width: `${bulkProgress.total > 0 ? (bulkProgress.done / bulkProgress.total) * 100 : 0}%`,
-								}}
-							/>
-						</div>
+						<ProgressBar
+							value={bulkProgress.done}
+							max={bulkProgress.total}
+							ariaLabel="Bulk bookmark summarization progress"
+							valueText={`Summarizing ${bulkProgress.done} of ${bulkProgress.total} bookmarks`}
+							trackClassName="w-full bg-gray-100 dark:bg-gray-800 h-2 rounded-full overflow-hidden"
+							fillClassName="bg-gradient-to-r from-purple-500 to-blue-500 h-full transition-all duration-300"
+						/>
 					</div>
 				)}
 			</div>
@@ -697,13 +699,20 @@ export function BookmarksView() {
 
 												if (isProcessing) {
 													return (
-														<span
+														<LiveRegion
+															as="span"
+															politeness="polite"
+															role="status"
 															className="text-[10px] font-bold bg-blue-50 text-blue-700 dark:bg-blue-950/30 dark:text-blue-400 px-1.5 py-0.5 rounded shrink-0 flex items-center gap-1 ml-1.5"
 															title="AI Auto-Organize is processing this bookmark."
 														>
-															<Loader2 size={12} className="animate-spin" />
+															<Loader2
+																size={12}
+																aria-hidden="true"
+																className="animate-spin"
+															/>
 															<span>Processing…</span>
-														</span>
+														</LiveRegion>
 													);
 												}
 

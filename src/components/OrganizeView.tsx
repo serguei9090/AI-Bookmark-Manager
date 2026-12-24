@@ -41,6 +41,7 @@ import {
 } from "../utils/urlUtils";
 import { FormField } from "./ui/FormField";
 import { IconButton } from "./ui/IconButton";
+import { StatusBanner } from "./ui/StatusBanner";
 
 const CHROME_ROOT_IDS = new Set(["0", "1", "2", "3"]);
 
@@ -1083,12 +1084,16 @@ export function OrganizeView() {
 					</div>
 
 					{/* AI Sorting Status Bar */}
-					{isSorting && (
-						<div className="bg-purple-50 dark:bg-purple-950/20 border border-purple-100 dark:border-purple-900/40 rounded-xl p-3 text-xs text-purple-700 dark:text-purple-400 animate-pulse flex items-center gap-2">
+					<StatusBanner
+						tone="info"
+						visible={isSorting}
+						icon={
 							<Sparkles size={14} className="animate-spin text-purple-500" />
-							<span>{sortStatus}</span>
-						</div>
-					)}
+						}
+						className="bg-purple-50 dark:bg-purple-950/20 border border-purple-100 dark:border-purple-900/40 rounded-xl p-3 text-xs text-purple-700 dark:text-purple-400 animate-pulse flex items-center gap-2"
+					>
+						<span>{sortStatus}</span>
+					</StatusBanner>
 
 					{/* SEARCH, SORT, AND BULK SELECTION CONTROLS */}
 					<div className="flex flex-col sm:flex-row gap-3 items-center">
@@ -1739,15 +1744,20 @@ export function OrganizeView() {
 						</div>
 
 						{isSorting ? (
-							<div className="bg-purple-50 dark:bg-purple-950/20 border border-purple-100 dark:border-purple-900/40 rounded-xl p-3.5 text-xs text-purple-700 dark:text-purple-300 animate-pulse flex items-center gap-2">
-								<Sparkles
-									size={14}
-									className="animate-spin text-purple-500 shrink-0"
-								/>
+							<StatusBanner
+								tone="info"
+								icon={
+									<Sparkles
+										size={14}
+										className="animate-spin text-purple-500 shrink-0"
+									/>
+								}
+								className="bg-purple-50 dark:bg-purple-950/20 border border-purple-100 dark:border-purple-900/40 rounded-xl p-3.5 text-xs text-purple-700 dark:text-purple-300 animate-pulse flex items-center gap-2"
+							>
 								<span className="font-medium">
 									{sortStatus || "AI is organizing your bookmarks..."}
 								</span>
-							</div>
+							</StatusBanner>
 						) : (
 							<div className="bg-blue-50/50 dark:bg-blue-900/10 p-3.5 rounded-xl border border-blue-100 dark:border-blue-900/30 text-xs text-blue-800 dark:text-blue-300">
 								Note: This action uses your configured AI endpoint to evaluate
