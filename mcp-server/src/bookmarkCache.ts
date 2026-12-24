@@ -87,6 +87,21 @@ type MetadataChunk = {
 
 const CHUNK_PREFIX = "bm_meta_v1_";
 const METADATA_FOLDER_NAME = ".ai_bookmark_metadata";
+const searchHaystacksCache = new WeakMap<BookmarkData, readonly string[]>();
+
+function buildSearchHaystack(bm: Bookmark): string {
+	return [bm.title, bm.url, bm.summary, ...bm.tags].join(" ").toLowerCase();
+}
+
+export function getSearchHaystacks(data: BookmarkData): readonly string[] {
+	const cached = searchHaystacksCache.get(data);
+	if (cached && cached.length === data.bookmarks.length) {
+		return cached;
+	}
+	const haystacks = data.bookmarks.map(buildSearchHaystack);
+	searchHaystacksCache.set(data, haystacks);
+	return haystacks;
+}
 
 function getErrorCode(error: unknown): string | undefined {
 	if (typeof error === "object" && error !== null && "code" in error) {
@@ -231,6 +246,7 @@ function collectBookmarksAndFolders(
 ): BookmarkData {
 	const bookmarksList: Bookmark[] = [];
 	const foldersList: Folder[] = [];
+	const haystacks: string[] = [];
 
 	const traverse = (node: ChromeNode, parentId: string | null) => {
 		if (node.name === METADATA_FOLDER_NAME) return;
@@ -250,7 +266,7 @@ function collectBookmarksAndFolders(
 			}
 		} else if (node.type === "url") {
 			const meta = syncedMeta.bookmarks[node.id] || {};
-			bookmarksList.push({
+			const bookmark: Bookmark = {
 				id: node.id,
 				title: node.name,
 				url: node.url || "",
@@ -258,7 +274,9 @@ function collectBookmarksAndFolders(
 				tags: meta.tags || [],
 				summary: meta.summary || "",
 				dateAdded: Number(node.date_added) || Date.now(),
-			});
+			};
+			bookmarksList.push(bookmark);
+			haystacks.push(buildSearchHaystack(bookmark));
 		}
 	};
 
@@ -266,10 +284,12 @@ function collectBookmarksAndFolders(
 		traverse(root, null);
 	}
 
-	return {
+	const result: BookmarkData = {
 		bookmarks: bookmarksList,
 		folders: foldersList,
 	};
+	searchHaystacksCache.set(result, haystacks);
+	return result;
 }
 
 function isStatMatch(

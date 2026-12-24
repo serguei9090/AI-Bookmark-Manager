@@ -39,11 +39,12 @@ export const parseDomainName = (urlStr: string): string => {
 };
 
 export type UrlDisplayInfo = Readonly<{
+	safeUrl: string | null;
 	faviconUrl: string;
 	domainName: string;
 }>;
 
-/** Parse a URL once to derive both its favicon URL and display domain label */
+/** Parse a URL once to derive its validated href, favicon URL, and display domain label */
 export const parseUrlDisplayInfo = (urlStr: string): UrlDisplayInfo => {
 	try {
 		const url = new URL(urlStr);
@@ -51,14 +52,15 @@ export const parseUrlDisplayInfo = (urlStr: string): UrlDisplayInfo => {
 			(url.protocol !== "http:" && url.protocol !== "https:") ||
 			!url.hostname
 		) {
-			return { faviconUrl: "", domainName: "Web Link" };
+			return { safeUrl: null, faviconUrl: "", domainName: "Web Link" };
 		}
 		return {
+			safeUrl: url.href,
 			faviconUrl: `https://www.google.com/s2/favicons?domain=${url.hostname}&sz=64`,
 			domainName: url.hostname.replace("www.", ""),
 		};
 	} catch {
-		return { faviconUrl: "", domainName: "Web Link" };
+		return { safeUrl: null, faviconUrl: "", domainName: "Web Link" };
 	}
 };
 

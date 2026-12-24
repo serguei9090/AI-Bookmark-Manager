@@ -109,7 +109,7 @@ async function readSettings(
  */
 const inFlight = new Set<string>();
 
-async function triggerBackgroundAutoOrganize(
+export async function triggerBackgroundAutoOrganize(
 	id: string,
 	title: string,
 	url: string,
@@ -408,26 +408,41 @@ async function triggerBackgroundAutoOrganize(
 			bm_metadata_bookmarks: metadataBookmarks,
 		});
 
-		// Immediately sync tags, summary, and metadata to the shadow folder so cross-device sync stays fresh
+		if (destRealFolderId) {
+			await moveNode(id, destRealFolderId);
+		}
+
+		// Sync tags, summary, and metadata to the shadow folder via the debounced
+		// path so bursts of auto-organized bookmarks coalesce into one write
+		// without blocking bookmark moves. Re-read both metadata maps together so
+		// a slower concurrent worker cannot overwrite newer bookmark metadata with
+		// a stale snapshot.
 		try {
-			const freshFoldersStorage = await getStored(["bm_metadata_folders"]);
-			const metadataFolders = (freshFoldersStorage.bm_metadata_folders ||
-				{}) as Record<string, { promptContext?: string }>;
-			await saveToShadowFolder(
-				metadataBookmarks,
-				metadataFolders,
-				undefined,
-				true,
+			const freshShadowStorage = await getStored([
+				"bm_metadata_bookmarks",
+				"bm_metadata_folders",
+			]);
+			const latestMetadataBookmarks =
+				(freshShadowStorage.bm_metadata_bookmarks as
+					| Record<string, BookmarkMeta>
+					| undefined) ?? {};
+			const latestMetadataFolders =
+				(freshShadowStorage.bm_metadata_folders as
+					| Record<string, { promptContext?: string }>
+					| undefined) ?? {};
+			saveToShadowFolder(latestMetadataBookmarks, latestMetadataFolders).catch(
+				(shadowErr) => {
+					console.error(
+						"[background] Failed syncing metadata to shadow folder:",
+						shadowErr,
+					);
+				},
 			);
 		} catch (shadowErr) {
 			console.error(
 				"[background] Failed syncing metadata to shadow folder:",
 				shadowErr,
 			);
-		}
-
-		if (destRealFolderId) {
-			await moveNode(id, destRealFolderId);
 		}
 
 		await log(
@@ -525,92 +540,94 @@ function isSyncMetadataNode(node: { title?: string; url?: string }): boolean {
 	);
 }
 
-chrome.bookmarks.onCreated.addListener((id, node) => {
-	if (isSyncMetadataNode(node)) return;
-	if (isWebLink(node.url)) {
-		triggerBackgroundAutoOrganize(
-			id,
-			node.title,
-			node.url,
-			node.parentId || null,
-		);
-	}
-});
-
-/**
- * Chrome's star button creates the bookmark in the last-used folder first and
- * only moves it when the user picks a folder in the edit dialog. Without this
- * listener, anything filed into the monitored folder that way is created
- * somewhere else, skipped by onCreated, and never looked at again.
- *
- * Moving a bookmark OUT of the monitored folder — including the move this
- * worker performs once it has sorted one — lands on a non-monitored parent and
- * is skipped, so there is no loop.
- */
-chrome.bookmarks.onMoved.addListener((id, moveInfo) => {
-	chrome.bookmarks.get(id, async (nodes) => {
-		const node = nodes?.[0];
-		if (!node || isSyncMetadataNode(node) || !isWebLink(node.url)) return;
-		const monitoredIds = await getLikelyMonitoredIds();
-		if (!monitoredIds.has(moveInfo.parentId)) return;
-		triggerBackgroundAutoOrganize(
-			id,
-			node.title,
-			node.url,
-			moveInfo.parentId,
-			true,
-		);
+function registerBookmarkAndRuntimeListeners(): void {
+	chrome.bookmarks.onCreated.addListener((id, node) => {
+		if (isSyncMetadataNode(node)) return;
+		if (isWebLink(node.url)) {
+			triggerBackgroundAutoOrganize(
+				id,
+				node.title,
+				node.url,
+				node.parentId || null,
+			);
+		}
 	});
-});
 
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-	if (!message || typeof message !== "object") {
-		return;
-	}
-	if (message.type === "CHECK_LINK") {
-		if (!chrome.runtime?.id || sender?.id !== chrome.runtime.id) {
-			sendResponse({
-				alive: false,
-				status: 403,
-				message: "Blocked: Unauthorized sender",
-			});
-			return false;
+	/**
+	 * Chrome's star button creates the bookmark in the last-used folder first and
+	 * only moves it when the user picks a folder in the edit dialog. Without this
+	 * listener, anything filed into the monitored folder that way is created
+	 * somewhere else, skipped by onCreated, and never looked at again.
+	 *
+	 * Moving a bookmark OUT of the monitored folder — including the move this
+	 * worker performs once it has sorted one — lands on a non-monitored parent and
+	 * is skipped, so there is no loop.
+	 */
+	chrome.bookmarks.onMoved.addListener((id, moveInfo) => {
+		chrome.bookmarks.get(id, async (nodes) => {
+			const node = nodes?.[0];
+			if (!node || isSyncMetadataNode(node) || !isWebLink(node.url)) return;
+			const monitoredIds = await getLikelyMonitoredIds();
+			if (!monitoredIds.has(moveInfo.parentId)) return;
+			triggerBackgroundAutoOrganize(
+				id,
+				node.title,
+				node.url,
+				moveInfo.parentId,
+				true,
+			);
+		});
+	});
+
+	chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+		if (!message || typeof message !== "object") {
+			return;
 		}
-		if (typeof message.url !== "string") {
-			sendResponse({
-				alive: false,
-				status: 400,
-				message: "Blocked: Invalid URL",
-			});
-			return false;
-		}
-		const validation = validatePublicHttpUrl(message.url);
-		if (!validation.valid || !validation.url) {
-			sendResponse({
-				alive: false,
-				status: 403,
-				message: validation.reason ?? "Blocked: Restricted URL",
-			});
-			return false;
-		}
-		const timeoutMs =
-			typeof message.timeoutMs === "number" &&
-			Number.isFinite(message.timeoutMs) &&
-			message.timeoutMs > 0
-				? message.timeoutMs
-				: DEFAULT_LINK_PROBE_TIMEOUT_MS;
-		probeLink(validation.url, { timeoutMs })
-			.then((result) => sendResponse(result))
-			.catch((err) =>
+		if (message.type === "CHECK_LINK") {
+			if (!chrome.runtime?.id || sender?.id !== chrome.runtime.id) {
 				sendResponse({
 					alive: false,
-					status: 500,
-					message: err.message || "Fetch Error",
-				}),
-			);
-		return true; // Keep message channel open for async sendResponse
-	}
-});
+					status: 403,
+					message: "Blocked: Unauthorized sender",
+				});
+				return false;
+			}
+			if (typeof message.url !== "string") {
+				sendResponse({
+					alive: false,
+					status: 400,
+					message: "Blocked: Invalid URL",
+				});
+				return false;
+			}
+			const validation = validatePublicHttpUrl(message.url);
+			if (!validation.valid || !validation.url) {
+				sendResponse({
+					alive: false,
+					status: 403,
+					message: validation.reason ?? "Blocked: Restricted URL",
+				});
+				return false;
+			}
+			const timeoutMs =
+				typeof message.timeoutMs === "number" &&
+				Number.isFinite(message.timeoutMs) &&
+				message.timeoutMs > 0
+					? message.timeoutMs
+					: DEFAULT_LINK_PROBE_TIMEOUT_MS;
+			probeLink(validation.url, { timeoutMs })
+				.then((result) => sendResponse(result))
+				.catch((err) =>
+					sendResponse({
+						alive: false,
+						status: 500,
+						message: err.message || "Fetch Error",
+					}),
+				);
+			return true; // Keep message channel open for async sendResponse
+		}
+	});
+}
 
 // Badge logic for failed bookmark AI processing
 async function updateExtensionBadge() {
@@ -708,17 +725,19 @@ async function updateExtensionBadge() {
 	}
 }
 
-// Listen for storage changes to update badge
-chrome.storage.onChanged.addListener((changes, areaName) => {
-	if (areaName !== "local") return;
-	if (changes.bm_settings) {
-		// The monitored folder may have changed; don't serve a stale pre-filter.
-		monitoredIdsCache = null;
-	}
-	if (changes.bm_metadata_bookmarks || changes.bm_settings) {
-		updateExtensionBadge();
-	}
-});
+function registerStorageListeners(): void {
+	// Listen for storage changes to update badge
+	chrome.storage.onChanged.addListener((changes, areaName) => {
+		if (areaName !== "local") return;
+		if (changes.bm_settings) {
+			// The monitored folder may have changed; don't serve a stale pre-filter.
+			monitoredIdsCache = null;
+		}
+		if (changes.bm_metadata_bookmarks || changes.bm_settings) {
+			updateExtensionBadge();
+		}
+	});
+}
 
 // Proactively initialize ToSort folder and seed blueprint categories from browser
 async function initDefaultFoldersAndBlueprint(): Promise<void> {
@@ -829,27 +848,37 @@ function setupContextMenus() {
 	});
 }
 
-chrome.runtime.onInstalled.addListener(() => {
+if (
+	typeof chrome !== "undefined" &&
+	chrome.bookmarks &&
+	chrome.runtime &&
+	chrome.storage
+) {
+	registerBookmarkAndRuntimeListeners();
+	registerStorageListeners();
+
+	chrome.runtime.onInstalled.addListener(() => {
+		setupContextMenus();
+		updateExtensionBadge();
+		initDefaultFoldersAndBlueprint();
+	});
+
+	// Run setup on startup/load
+	chrome.runtime.onStartup.addListener(() => {
+		setupContextMenus();
+		updateExtensionBadge();
+		initDefaultFoldersAndBlueprint();
+	});
+
+	chrome.contextMenus?.onClicked.addListener((info) => {
+		if (info.menuItemId === "open-dashboard") {
+			chrome.tabs.create({
+				url: chrome.runtime.getURL("index.html"),
+			});
+		}
+	});
+
 	setupContextMenus();
 	updateExtensionBadge();
 	initDefaultFoldersAndBlueprint();
-});
-
-// Run setup on startup/load
-chrome.runtime.onStartup.addListener(() => {
-	setupContextMenus();
-	updateExtensionBadge();
-	initDefaultFoldersAndBlueprint();
-});
-
-chrome.contextMenus.onClicked.addListener((info) => {
-	if (info.menuItemId === "open-dashboard") {
-		chrome.tabs.create({
-			url: chrome.runtime.getURL("index.html"),
-		});
-	}
-});
-
-setupContextMenus();
-updateExtensionBadge();
-initDefaultFoldersAndBlueprint();
+}

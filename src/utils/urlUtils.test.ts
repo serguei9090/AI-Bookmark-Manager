@@ -4,6 +4,7 @@ import {
 	getFaviconUrl,
 	getSafeHttpUrl,
 	isPublicHttpUrl,
+	parseUrlDisplayInfo,
 	validatePublicHttpUrl,
 } from "./urlUtils";
 
@@ -186,6 +187,62 @@ describe("validatePublicHttpUrl", () => {
 		for (const url of mappedUrls) {
 			const result = validatePublicHttpUrl(url);
 			assert.equal(result.valid, false, `Expected blocked for: ${url}`);
+		}
+	});
+});
+
+describe("parseUrlDisplayInfo", () => {
+	it("returns safeUrl, faviconUrl, and domainName for valid http and https URLs", () => {
+		assert.deepEqual(
+			parseUrlDisplayInfo("https://www.example.com/path?a=1#hash"),
+			{
+				safeUrl: "https://www.example.com/path?a=1#hash",
+				faviconUrl:
+					"https://www.google.com/s2/favicons?domain=www.example.com&sz=64",
+				domainName: "example.com",
+			},
+		);
+
+		assert.deepEqual(parseUrlDisplayInfo("http://docs.example.org"), {
+			safeUrl: "http://docs.example.org/",
+			faviconUrl:
+				"https://www.google.com/s2/favicons?domain=docs.example.org&sz=64",
+			domainName: "docs.example.org",
+		});
+
+		assert.deepEqual(parseUrlDisplayInfo("  HTTPS://Example.COM/guide  "), {
+			safeUrl: "https://example.com/guide",
+			faviconUrl: "https://www.google.com/s2/favicons?domain=example.com&sz=64",
+			domainName: "example.com",
+		});
+	});
+
+	it("returns safe fallback values for non-HTTP(S) schemes without throwing", () => {
+		const nonHttpUrls = [
+			"chrome://settings",
+			'javascript:void("INERT_URL_SCHEME_MARKER")',
+			"data:text/plain,INERT_URL_SCHEME_MARKER",
+			"file:///etc/passwd",
+			"mailto:user@example.com",
+			"about:blank",
+		];
+
+		for (const url of nonHttpUrls) {
+			assert.deepEqual(
+				parseUrlDisplayInfo(url),
+				{ safeUrl: null, faviconUrl: "", domainName: "Web Link" },
+				`Expected fallback display info for: ${url}`,
+			);
+		}
+	});
+
+	it("returns safe fallback values for empty and malformed URLs without throwing", () => {
+		for (const invalid of ["", "   ", "not-a-url", "http://", "https://"]) {
+			assert.deepEqual(
+				parseUrlDisplayInfo(invalid),
+				{ safeUrl: null, faviconUrl: "", domainName: "Web Link" },
+				`Expected fallback display info for: ${invalid}`,
+			);
 		}
 	});
 });

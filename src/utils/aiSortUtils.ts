@@ -41,6 +41,89 @@ export function collectAllowedTargetAiFolderIds(
 	return Array.from(uniqueIds);
 }
 
+export interface ResolveBlueprintFoldersResult {
+	readonly aiToRealFolderMap: Record<string, string | null>;
+	readonly missingFolders: Folder[];
+}
+
+/**
+ * Walk target AI blueprint folder IDs and their ancestors, resolving existing
+ * real folders (by ID or case-insensitive name) and collecting unique missing
+ * blueprint folders in parent-before-child order while breaking cycles cleanly.
+ */
+export function resolveBlueprintFoldersForCreation(
+	targetAiFolderIds: readonly string[],
+	aiFolders: readonly Folder[],
+	realFolders: readonly Folder[],
+): ResolveBlueprintFoldersResult {
+	const aiFolderById = new Map<string, Folder>();
+	for (const folder of aiFolders) {
+		aiFolderById.set(folder.id, folder);
+	}
+
+	const realFolderById = new Map<string, Folder>();
+	const realFolderByLowerName = new Map<string, Folder>();
+	for (const folder of realFolders) {
+		realFolderById.set(folder.id, folder);
+		const lowerName = folder.name.toLowerCase();
+		if (!realFolderByLowerName.has(lowerName)) {
+			realFolderByLowerName.set(lowerName, folder);
+		}
+	}
+
+	const aiToRealFolderMap: Record<string, string | null> = {};
+	const missingFolders: Folder[] = [];
+	const missingFolderIds = new Set<string>();
+	const visiting = new Set<string>();
+
+	const visitFolder = (aiId: string | null): string | null => {
+		if (!aiId) return null;
+		if (Object.hasOwn(aiToRealFolderMap, aiId)) {
+			return aiToRealFolderMap[aiId];
+		}
+		if (missingFolderIds.has(aiId)) {
+			return aiId;
+		}
+		if (visiting.has(aiId)) {
+			// Cycle detected — break cyclic parent edge cleanly
+			return null;
+		}
+
+		const aiFolder = aiFolderById.get(aiId);
+		if (!aiFolder) {
+			aiToRealFolderMap[aiId] = null;
+			return null;
+		}
+
+		const existingRealFolder =
+			realFolderById.get(aiFolder.id) ??
+			realFolderByLowerName.get(aiFolder.name.toLowerCase());
+		if (existingRealFolder) {
+			aiToRealFolderMap[aiId] = existingRealFolder.id;
+			return existingRealFolder.id;
+		}
+
+		visiting.add(aiId);
+		const resolvedParentId = visitFolder(aiFolder.parentId);
+		visiting.delete(aiId);
+
+		missingFolderIds.add(aiId);
+		missingFolders.push({
+			id: aiFolder.id,
+			parentId: resolvedParentId,
+			name: aiFolder.name,
+			promptContext: aiFolder.promptContext ?? "",
+		});
+		return aiId;
+	};
+
+	for (const aiId of targetAiFolderIds) {
+		visitFolder(aiId);
+	}
+
+	return { aiToRealFolderMap, missingFolders };
+}
+
 /**
  * Apply an AI reorganization mapping to bookmarks while enforcing:
  * - Only bookmarks in `webTargets` can be updated

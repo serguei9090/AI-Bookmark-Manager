@@ -433,7 +433,7 @@ export function CategoriesView() {
 							</div>
 						</div>
 
-						<div className="flex gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity pl-2 shrink-0">
+						<div className="flex gap-1.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100 transition-opacity pl-2 shrink-0">
 							<IconButton
 								ariaLabel={`Add subcategory under ${node.name}`}
 								onClick={() => {
