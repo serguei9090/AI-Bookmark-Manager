@@ -8,10 +8,10 @@ import {
 	Wrench,
 } from "lucide-react";
 
-type SidebarProps = {
+type SidebarProps = Readonly<{
 	activeTab: string;
 	setActiveTab: (t: string) => void;
-};
+}>;
 
 const tabs = [
 	{ id: "bookmarks", label: "Bookmarks", icon: BookmarkIcon },
@@ -24,19 +24,23 @@ const tabs = [
 
 export function Sidebar({ activeTab, setActiveTab }: SidebarProps) {
 	return (
-		<aside className="w-64 bg-gray-50 dark:bg-gray-900 border-r border-gray-200 dark:border-gray-800 flex flex-col pt-6 h-screen">
+		<aside
+			aria-label="Workspace sidebar"
+			className="w-64 bg-gray-50 dark:bg-gray-900 border-r border-gray-200 dark:border-gray-800 flex flex-col pt-6 h-screen"
+		>
 			<div className="px-6 mb-8 flex items-center gap-3">
 				<div className="p-2 bg-blue-600 rounded-lg text-white">
-					<Bot size={24} />
+					<Bot size={24} aria-hidden="true" />
 				</div>
 				<h1 className="font-bold text-lg dark:text-white">AI Bookmarks</h1>
 			</div>
 
-			<nav className="flex-1 px-4 space-y-2">
+			<nav aria-label="Workspace navigation" className="flex-1 px-4 space-y-2">
 				{tabs.map((tab) => (
 					<button
 						type="button"
 						key={tab.id}
+						aria-current={activeTab === tab.id ? "page" : undefined}
 						onClick={() => setActiveTab(tab.id)}
 						className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
 							activeTab === tab.id
@@ -44,7 +48,7 @@ export function Sidebar({ activeTab, setActiveTab }: SidebarProps) {
 								: "text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"
 						}`}
 					>
-						<tab.icon size={18} />
+						<tab.icon size={18} aria-hidden="true" />
 						{tab.label}
 					</button>
 				))}

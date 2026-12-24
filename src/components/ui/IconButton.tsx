@@ -15,6 +15,9 @@ export type IconButtonProps = Readonly<{
 	id?: string;
 }>;
 
+const BASE_ICON_BUTTON_CLASSES =
+	"inline-flex items-center justify-center min-w-6 min-h-6 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500";
+
 export function IconButton({
 	ariaLabel,
 	children,
@@ -29,6 +32,9 @@ export function IconButton({
 	className,
 	id,
 }: IconButtonProps) {
+	const mergedClassName =
+		`${BASE_ICON_BUTTON_CLASSES} ${className ?? ""}`.trim();
+
 	if (role === "checkbox") {
 		return (
 			// biome-ignore lint/a11y/useSemanticElements: custom icon-only checkbox control uses native button with role="checkbox"
@@ -42,7 +48,7 @@ export function IconButton({
 				title={title}
 				onClick={onClick}
 				onKeyDown={onKeyDown}
-				className={className}
+				className={mergedClassName}
 			>
 				<span
 					aria-hidden="true"
@@ -65,7 +71,7 @@ export function IconButton({
 			title={title}
 			onClick={onClick}
 			onKeyDown={onKeyDown}
-			className={className}
+			className={mergedClassName}
 		>
 			<span
 				aria-hidden="true"
