@@ -28,6 +28,7 @@ import { ChipAction } from "./ui/ChipAction";
 import { FormField } from "./ui/FormField";
 import { IconButton } from "./ui/IconButton";
 import { LiveRegion } from "./ui/LiveRegion";
+import { ModalDialog } from "./ui/ModalDialog";
 import { ProgressBar } from "./ui/ProgressBar";
 
 export function BookmarksView() {
@@ -96,6 +97,7 @@ export function BookmarksView() {
 	const [showBulkConfirm, setShowBulkConfirm] = useState<{
 		mode: "unsummarized" | "all";
 	} | null>(null);
+	const stopProcessingButtonRef = useRef<HTMLButtonElement | null>(null);
 
 	// Tag editing state
 	const [editingTagsId, setEditingTagsId] = useState<string | null>(null);
@@ -369,6 +371,7 @@ export function BookmarksView() {
 							</>
 						) : (
 							<button
+								ref={stopProcessingButtonRef}
 								type="button"
 								onClick={stopBulkSummarize}
 								className="bg-red-600 hover:bg-red-700 text-white text-xs font-semibold px-4 py-2 rounded-xl transition-all shadow-sm active:scale-95 flex items-center gap-1.5 cursor-pointer"
@@ -407,13 +410,46 @@ export function BookmarksView() {
 			</div>
 
 			{/* BULK CONFIRMATION MODAL */}
-			{showBulkConfirm && (
-				<div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-fade-in">
-					<div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-6 max-w-md w-full shadow-2xl space-y-4">
-						<h3 className="font-bold text-lg dark:text-white flex items-center gap-2">
-							<AlertCircle className="text-amber-500" size={22} />
-							Confirm Bulk AI Summarize
-						</h3>
+			<ModalDialog
+				open={showBulkConfirm !== null}
+				onClose={() => setShowBulkConfirm(null)}
+				fallbackFocusRef={stopProcessingButtonRef}
+				title={
+					<>
+						<AlertCircle
+							className="text-amber-500"
+							size={22}
+							aria-hidden="true"
+						/>
+						Confirm Bulk AI Summarize
+					</>
+				}
+				footer={
+					showBulkConfirm ? (
+						<>
+							<button
+								type="button"
+								onClick={() => setShowBulkConfirm(null)}
+								className="px-4 py-2 text-sm text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 font-medium cursor-pointer"
+							>
+								Cancel
+							</button>
+							<button
+								type="button"
+								onClick={() => {
+									handleBulkSummarize(showBulkConfirm.mode);
+									setShowBulkConfirm(null);
+								}}
+								className="bg-purple-600 hover:bg-purple-700 text-white font-medium px-5 py-2 rounded-xl text-sm transition-all cursor-pointer"
+							>
+								Start Processing
+							</button>
+						</>
+					) : null
+				}
+			>
+				{showBulkConfirm && (
+					<>
 						<p className="text-sm text-text-secondary leading-relaxed">
 							{showBulkConfirm.mode === "unsummarized" ? (
 								<>
@@ -434,28 +470,9 @@ export function BookmarksView() {
 							Note: This will execute in parallel batches of 3 to respect rate
 							limits. You can cancel the operation at any time.
 						</div>
-						<div className="flex justify-end gap-3 pt-2">
-							<button
-								type="button"
-								onClick={() => setShowBulkConfirm(null)}
-								className="px-4 py-2 text-sm text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 font-medium cursor-pointer"
-							>
-								Cancel
-							</button>
-							<button
-								type="button"
-								onClick={() => {
-									handleBulkSummarize(showBulkConfirm.mode);
-									setShowBulkConfirm(null);
-								}}
-								className="bg-purple-600 hover:bg-purple-700 text-white font-medium px-5 py-2 rounded-xl text-sm transition-all cursor-pointer"
-							>
-								Start Processing
-							</button>
-						</div>
-					</div>
-				</div>
-			)}
+					</>
+				)}
+			</ModalDialog>
 
 			{/* DRAWER FOR ADDING NEW BOOKMARK */}
 			{isAdding && (
