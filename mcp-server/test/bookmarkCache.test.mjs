@@ -4,7 +4,11 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
-import { createBookmarkLoader } from "../dist/bookmarkCache.js";
+import {
+	createBookmarkLoader,
+	getSearchHaystacks,
+} from "../dist/bookmarkCache.js";
+import { searchBookmarks } from "../dist/index.js";
 
 function buildChromeBookmarksJson({
 	bookmarks = [],
@@ -541,6 +545,231 @@ describe("bookmarkCache", () => {
 			assert.equal(exitCode, 0);
 		} finally {
 			child.kill();
+			await fs.rm(tmpDir, { recursive: true, force: true });
+		}
+	});
+});
+
+function baselineSearchBookmarks(bookmarks, rawQuery, limit) {
+	const terms = rawQuery
+		.toLowerCase()
+		.split(/\s+/u)
+		.filter((t) => t.length > 0);
+	if (terms.length === 0 || Number.isNaN(limit) || limit <= 0) {
+		return [];
+	}
+	const scoreBookmark = (bm) => {
+		const haystack = [bm.title, bm.url, bm.summary, ...bm.tags]
+			.join(" ")
+			.toLowerCase();
+		return terms.reduce(
+			(score, term) => score + (haystack.includes(term) ? 1 : 0),
+			0,
+		);
+	};
+	return bookmarks
+		.map((bm) => ({ bm, score: scoreBookmark(bm) }))
+		.filter((item) => item.score > 0)
+		.sort((a, b) => b.score - a.score)
+		.map((item) => item.bm)
+		.slice(0, Number.isFinite(limit) ? Math.floor(limit) : bookmarks.length);
+}
+
+describe("searchBookmarks and getSearchHaystacks", () => {
+	const sampleBookmarks = [
+		{
+			id: "1",
+			title: "SQL Tuning Handbook",
+			url: "https://db.test/sql",
+			folderId: "10",
+			tags: ["sql"],
+			summary: "Indexes and query plans",
+			dateAdded: 1700000000001,
+		},
+		{
+			id: "2",
+			title: "Postgres Administration",
+			url: "https://postgres.test/admin",
+			folderId: "10",
+			tags: ["sql", "postgres"],
+			summary: "Administering a SQL database in production",
+			dateAdded: 1700000000002,
+		},
+		{
+			id: "3",
+			title: "Database Reliability",
+			url: "https://sre.test/db",
+			folderId: "10",
+			tags: ["database", "ops"],
+			summary: "Backups, failover, and SQL migrations",
+			dateAdded: 1700000000003,
+		},
+		{
+			id: "4",
+			title: "React Hooks Guide",
+			url: "https://react.test/hooks",
+			folderId: "11",
+			tags: [],
+			summary: "",
+			dateAdded: 1700000000004,
+		},
+		{
+			id: "5",
+			title: "Postgres SQL Database Cookbook",
+			url: "https://cookbook.test/pg",
+			folderId: "10",
+			tags: ["postgres", "sql", "database"],
+			summary: "Complete reference",
+			dateAdded: 1700000000005,
+		},
+		{
+			id: "6",
+			title: "SQLite Overview",
+			url: "https://sqlite.test",
+			folderId: null,
+			tags: [],
+			summary: "",
+			dateAdded: 1700000000006,
+		},
+		{
+			id: "7",
+			title: "Another Postgres SQL Database Note",
+			url: "https://notes.test/pg-sql-db",
+			folderId: "10",
+			tags: ["postgres"],
+			summary: "SQL database internals",
+			dateAdded: 1700000000007,
+		},
+	];
+
+	it("matches baseline sort on multi-term queries, duplicate terms, ties, and empty inputs", () => {
+		const data = { bookmarks: sampleBookmarks, folders: [] };
+		const queries = [
+			"postgres sql database",
+			"sql sql database",
+			"sql",
+			"POSTGRES",
+			"react hooks",
+			"nonexistent",
+			"",
+			"   \t\n  ",
+		];
+
+		for (const query of queries) {
+			for (const limit of [1, 2, 3, 5, 10, 50]) {
+				const actual = searchBookmarks(data, query, limit);
+				const expected = baselineSearchBookmarks(sampleBookmarks, query, limit);
+				assert.deepEqual(
+					actual,
+					expected,
+					`Mismatch for query=${JSON.stringify(query)} limit=${limit}`,
+				);
+			}
+		}
+	});
+
+	it("handles bookmarks with empty summary or tags", () => {
+		const data = { bookmarks: sampleBookmarks, folders: [] };
+		const reactMatches = searchBookmarks(data, "react", 10);
+		assert.deepEqual(
+			reactMatches.map((b) => b.id),
+			["4"],
+		);
+
+		const sqliteMatches = searchBookmarks(data, "sqlite", 10);
+		assert.deepEqual(
+			sqliteMatches.map((b) => b.id),
+			["6"],
+		);
+	});
+
+	it("handles boundary limit values cleanly", () => {
+		const data = { bookmarks: sampleBookmarks, folders: [] };
+		assert.deepEqual(searchBookmarks(data, "sql", 0), []);
+		assert.deepEqual(searchBookmarks(data, "sql", -3), []);
+		assert.deepEqual(searchBookmarks(data, "sql", Number.NaN), []);
+		assert.deepEqual(searchBookmarks(data, "sql", 0.5), []);
+
+		assert.deepEqual(
+			searchBookmarks(data, "postgres sql database", 2.9),
+			baselineSearchBookmarks(sampleBookmarks, "postgres sql database", 2),
+		);
+		assert.deepEqual(
+			searchBookmarks(data, "sql", Number.POSITIVE_INFINITY),
+			baselineSearchBookmarks(sampleBookmarks, "sql", Number.POSITIVE_INFINITY),
+		);
+		assert.deepEqual(
+			searchBookmarks({ bookmarks: [], folders: [] }, "sql", 10),
+			[],
+		);
+	});
+
+	it("caches haystacks via WeakMap without altering BookmarkData or Bookmark JSON fields", async () => {
+		const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "bm-haystack-"));
+		const filePath = path.join(tmpDir, "Bookmarks");
+		await fs.writeFile(
+			filePath,
+			buildChromeBookmarksJson({
+				folders: [{ id: "10", name: "Engineering" }],
+				bookmarks: [
+					{
+						id: "201",
+						title: "TypeScript Handbook",
+						url: "https://www.typescriptlang.org/docs",
+						folderId: "10",
+						dateAdded: 1700000000123,
+					},
+				],
+				metadataChunks: makeConsistentChunks({
+					bookmarks: {
+						201: {
+							tags: ["TS", "Types"],
+							summary: "Official TypeScript Reference",
+						},
+					},
+					folders: {},
+				}),
+			}),
+			"utf-8",
+		);
+
+		const loader = createBookmarkLoader({
+			env: { BOOKMARKS_DATA_PATH: filePath },
+		});
+
+		try {
+			const loaded = await loader.loadBookmarkData();
+			assert.deepEqual(Object.keys(loaded), ["bookmarks", "folders"]);
+			assert.deepEqual(
+				Object.keys(JSON.parse(JSON.stringify(loaded.bookmarks[0]))),
+				["id", "title", "url", "folderId", "tags", "summary", "dateAdded"],
+			);
+
+			const h1 = getSearchHaystacks(loaded);
+			const h2 = getSearchHaystacks(loaded);
+			assert.strictEqual(h1, h2);
+			assert.deepEqual(h1, [
+				"typescript handbook https://www.typescriptlang.org/docs official typescript reference ts types",
+			]);
+
+			// Uncached manually constructed BookmarkData builds and caches haystacks on demand
+			const manualData = {
+				bookmarks: sampleBookmarks.slice(0, 2),
+				folders: [],
+			};
+			const mh1 = getSearchHaystacks(manualData);
+			const mh2 = getSearchHaystacks(manualData);
+			assert.strictEqual(mh1, mh2);
+			assert.equal(mh1.length, 2);
+
+			// Exact fallback shape when missing
+			const missingLoader = createBookmarkLoader({
+				env: { HOME: path.join(tmpDir, "missing-home"), LOCALAPPDATA: "" },
+			});
+			const fallback = await missingLoader.loadBookmarkData();
+			assert.deepEqual(fallback, { bookmarks: [], folders: [] });
+			assert.deepEqual(Object.keys(fallback), ["bookmarks", "folders"]);
+		} finally {
 			await fs.rm(tmpDir, { recursive: true, force: true });
 		}
 	});

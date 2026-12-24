@@ -45,6 +45,7 @@ import {
 	getUrlDomain,
 	isExtension,
 	isUrlIgnored,
+	validatePublicHttpUrl,
 } from "../utils/urlUtils";
 import { FormField } from "./ui/FormField";
 import { IconButton } from "./ui/IconButton";
@@ -105,10 +106,20 @@ const checkUrlConnectivity = async (
 		return { alive: true, status: 200, message: "System URL" };
 	}
 
+	const validation = validatePublicHttpUrl(url);
+	if (!validation.valid || !validation.url) {
+		return {
+			alive: false,
+			status: 403,
+			message: validation.reason ?? "Blocked: Restricted URL",
+		};
+	}
+
+	const safeUrl = validation.url;
 	const timeoutMs = 8000;
 
 	// 1. First Attempt
-	let result = await performSingleCheck(url, signal, timeoutMs);
+	let result = await performSingleCheck(safeUrl, signal, timeoutMs);
 	if (signal.aborted) {
 		throw new Error("Aborted");
 	}
@@ -129,7 +140,7 @@ const checkUrlConnectivity = async (
 			throw new Error("Aborted");
 		}
 
-		result = await performSingleCheck(url, signal, timeoutMs);
+		result = await performSingleCheck(safeUrl, signal, timeoutMs);
 		if (signal.aborted) {
 			throw new Error("Aborted");
 		}
@@ -140,13 +151,13 @@ const checkUrlConnectivity = async (
 	if (stillOffline) {
 		let domainRoot = "";
 		try {
-			const parsed = new URL(url);
+			const parsed = new URL(safeUrl);
 			domainRoot = `${parsed.protocol}//${parsed.host}/`;
 		} catch {
 			// ignore parsing error
 		}
 
-		if (domainRoot && domainRoot.toLowerCase() !== url.trim().toLowerCase()) {
+		if (domainRoot && domainRoot.toLowerCase() !== safeUrl.toLowerCase()) {
 			try {
 				const rootResult = await performSingleCheck(
 					domainRoot,

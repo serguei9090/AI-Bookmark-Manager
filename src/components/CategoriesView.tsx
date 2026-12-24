@@ -24,6 +24,7 @@ import {
 	EMPTY_FOLDER_COUNTS,
 	getRealFolderId as sharedGetRealFolderId,
 } from "../utils/folderUtils";
+import { ChipAction } from "./ui/ChipAction";
 import { FormField } from "./ui/FormField";
 import { IconButton } from "./ui/IconButton";
 
@@ -433,7 +434,7 @@ export function CategoriesView() {
 							</div>
 						</div>
 
-						<div className="flex gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity pl-2 shrink-0">
+						<div className="flex gap-1.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100 transition-opacity pl-2 shrink-0">
 							<IconButton
 								ariaLabel={`Add subcategory under ${node.name}`}
 								onClick={() => {
@@ -514,21 +515,22 @@ export function CategoriesView() {
 								)}
 							</FormField>
 							<div className="flex justify-end gap-1.5 mt-1">
-								<button
-									type="button"
+								<ChipAction
+									variant="ghost"
+									size="xs"
 									onClick={() => setAddingUnderFolderId(null)}
-									className="text-[10px] text-text-muted hover:text-gray-700 dark:hover:text-gray-200 font-semibold px-2 py-0.5 rounded hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer"
 								>
 									Cancel
-								</button>
-								<button
-									type="button"
+								</ChipAction>
+								<ChipAction
+									variant="primary"
+									size="xs"
 									onClick={() => handleInlineCreateFolder(node.id)}
-									className="text-[10px] bg-blue-600 hover:bg-blue-700 text-white font-semibold px-2.5 py-0.5 rounded flex items-center gap-1 cursor-pointer"
+									className="px-2.5"
 								>
 									<Check size={10} />
 									<span>Create</span>
-								</button>
+								</ChipAction>
 							</div>
 						</div>
 					</div>
@@ -705,13 +707,14 @@ export function CategoriesView() {
 					</div>
 
 					<div className="flex justify-end gap-3 mt-4 pt-4 border-t border-purple-100 dark:border-purple-900/20">
-						<button
-							type="button"
+						<ChipAction
+							variant="ghost"
+							size="sm"
 							onClick={() => setProposals([])}
-							className="text-xs font-semibold text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+							className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
 						>
 							Discard Recommendations
-						</button>
+						</ChipAction>
 						<button
 							type="button"
 							onClick={applyProposals}

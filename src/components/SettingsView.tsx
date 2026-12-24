@@ -22,6 +22,7 @@ import {
 	formatDebugLog,
 	readDebugLog,
 } from "../utils/debugLog";
+import { ChipAction } from "./ui/ChipAction";
 import { FormField } from "./ui/FormField";
 import { ToggleSwitch } from "./ui/ToggleSwitch";
 
@@ -505,14 +506,15 @@ export function SettingsView() {
 								>
 									Max Output Tokens
 								</label>
-								<button
-									type="button"
+								<ChipAction
+									variant="purple"
+									size="xs"
 									onClick={() => setSettings({ ...settings, maxTokens: 0 })}
-									className="text-[11px] text-purple-700 dark:text-purple-300 font-semibold hover:underline cursor-pointer"
+									className="text-[11px]"
 									title="Set to 0 to let the AI endpoint decide automatically"
 								>
 									Auto
-								</button>
+								</ChipAction>
 							</div>
 							<input
 								id="setting-max-tokens"
@@ -545,16 +547,17 @@ export function SettingsView() {
 								>
 									Rate Limit (RPM)
 								</label>
-								<button
-									type="button"
+								<ChipAction
+									variant="purple"
+									size="xs"
 									onClick={() =>
 										setSettings({ ...settings, apiRequestsPerMinute: 15 })
 									}
-									className="text-[11px] text-purple-700 dark:text-purple-300 font-semibold hover:underline cursor-pointer"
+									className="text-[11px]"
 									title="Set default value of 15 Requests Per Minute"
 								>
 									Default (15)
-								</button>
+								</ChipAction>
 							</div>
 							<input
 								id="setting-requests-limit"

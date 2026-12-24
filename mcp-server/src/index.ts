@@ -15,13 +15,96 @@
  * here would duplicate reasoning the caller already does.
  */
 
+import * as fs from "node:fs";
+import { fileURLToPath } from "node:url";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import {
 	CallToolRequestSchema,
 	ListToolsRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
-import { type Bookmark, loadBookmarkData } from "./bookmarkCache.js";
+import {
+	type Bookmark,
+	type BookmarkData,
+	getSearchHaystacks,
+	loadBookmarkData,
+} from "./bookmarkCache.js";
+
+function countMatchingTerms(
+	haystack: string,
+	terms: readonly string[],
+): number {
+	let score = 0;
+	for (let i = 0; i < terms.length; i++) {
+		if (haystack.includes(terms[i])) {
+			score += 1;
+		}
+	}
+	return score;
+}
+
+/**
+ * Score bookmarks by how many query terms appear anywhere in their
+ * pre-normalized searchable text, returning up to `limit` top matches
+ * while preserving original order on score ties.
+ */
+export function searchBookmarks(
+	data: BookmarkData,
+	rawQuery: string,
+	limit: number,
+): Bookmark[] {
+	if (Number.isNaN(limit) || limit <= 0 || data.bookmarks.length === 0) {
+		return [];
+	}
+
+	const effectiveLimit = Number.isFinite(limit)
+		? Math.floor(limit)
+		: data.bookmarks.length;
+	if (effectiveLimit <= 0) {
+		return [];
+	}
+
+	const terms = rawQuery
+		.toLowerCase()
+		.split(/\s+/u)
+		.filter((t) => t.length > 0);
+	if (terms.length === 0) {
+		return [];
+	}
+
+	const maxScore = terms.length;
+	const buckets: Bookmark[][] = Array.from({ length: maxScore + 1 }, () => []);
+	const haystacks = getSearchHaystacks(data);
+	const { bookmarks } = data;
+	const maxBucket = buckets[maxScore];
+
+	for (let i = 0; i < bookmarks.length; i++) {
+		const score = countMatchingTerms(haystacks[i], terms);
+		if (score === 0) continue;
+
+		const bucket = buckets[score];
+		if (bucket.length < effectiveLimit) {
+			bucket.push(bookmarks[i]);
+			if (score === maxScore && maxBucket.length === effectiveLimit) {
+				break;
+			}
+		}
+	}
+
+	const results: Bookmark[] = [];
+	for (
+		let score = maxScore;
+		score >= 1 && results.length < effectiveLimit;
+		score--
+	) {
+		const bucket = buckets[score];
+		for (let i = 0; i < bucket.length && results.length < effectiveLimit; i++) {
+			results.push(bucket[i]);
+		}
+	}
+
+	return results;
+}
 
 const server = new Server(
 	{
@@ -161,38 +244,14 @@ server.setRequestHandler(
 
 		if (req.params.name === "search_bookmarks") {
 			const rawQuery = String(req.params.arguments?.query || "");
-			const terms = rawQuery
-				.toLowerCase()
-				.split(/\s+/)
-				.filter((t) => t.length > 0);
 			const limit = Number(req.params.arguments?.limit || 10);
-
-			// Score by how many distinct query terms appear anywhere in the
-			// bookmark's searchable text, rather than requiring the whole query
-			// as one literal substring — "manage sql database" then matches a
-			// summary that says "administering a SQL database" even though the
-			// phrasing differs.
-			const scoreBookmark = (bm: Bookmark): number => {
-				const haystack = [bm.title, bm.url, bm.summary, ...bm.tags]
-					.join(" ")
-					.toLowerCase();
-				return terms.reduce(
-					(score, term) => score + (haystack.includes(term) ? 1 : 0),
-					0,
-				);
-			};
-
-			const matches = data.bookmarks
-				.map((bm) => ({ bm, score: scoreBookmark(bm) }))
-				.filter((item) => item.score > 0)
-				.sort((a, b) => b.score - a.score)
-				.map((item) => item.bm);
+			const matches = searchBookmarks(data, rawQuery, limit);
 
 			return {
 				content: [
 					{
 						type: "text",
-						text: JSON.stringify(matches.slice(0, limit), null, 2),
+						text: JSON.stringify(matches, null, 2),
 					},
 				],
 			};
@@ -215,7 +274,22 @@ async function main() {
 	console.error("AI Bookmarks MCP server running via stdio");
 }
 
-main().catch((err) => {
-	console.error("Fatal error in MCP server:", err);
-	process.exit(1);
-});
+function isDirectExecution(): boolean {
+	const entry = process.argv[1];
+	if (!entry || !fs.existsSync(entry)) return false;
+	try {
+		return (
+			fs.realpathSync(entry) === fs.realpathSync(fileURLToPath(import.meta.url))
+		);
+	} catch (error) {
+		console.error("[MCP] Failed to resolve entrypoint path:", error);
+		return false;
+	}
+}
+
+if (isDirectExecution()) {
+	main().catch((err) => {
+		console.error("Fatal error in MCP server:", err);
+		process.exit(1);
+	});
+}
