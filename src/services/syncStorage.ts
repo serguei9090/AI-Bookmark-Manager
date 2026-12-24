@@ -248,6 +248,7 @@ export async function loadFromShadowFolder(): Promise<SyncPayload | null> {
 }
 
 let pendingSaveTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingSaveResolvers: Array<(result: boolean) => void> = [];
 /**
  * executeSaveToShadowFolder removes and recreates chunk nodes one Chrome API
  * call at a time, which takes a while for a large payload. Chaining every
@@ -256,6 +257,15 @@ let pendingSaveTimer: ReturnType<typeof setTimeout> | null = null;
  * remove/create calls and leaving a mixed, half-old-half-new chunk set.
  */
 let writeQueue: Promise<void> = Promise.resolve();
+
+function resolveAll(
+	resolvers: Array<(result: boolean) => void>,
+	result: boolean,
+): void {
+	for (const resolve of resolvers) {
+		resolve(result);
+	}
+}
 
 export async function saveToShadowFolder(
 	bookmarksMeta: Record<string, BookmarkMetaItem>,
@@ -269,8 +279,10 @@ export async function saveToShadowFolder(
 	}
 
 	if (immediate) {
+		const supersededResolvers = pendingSaveResolvers;
+		pendingSaveResolvers = [];
 		let result = false;
-		writeQueue = writeQueue
+		const run = writeQueue
 			.then(() =>
 				executeSaveToShadowFolder(bookmarksMeta, foldersMeta, searchSettings),
 			)
@@ -280,20 +292,33 @@ export async function saveToShadowFolder(
 			.catch((err) => {
 				console.error("[SyncStorage] Immediate shadow save failed:", err);
 				result = false;
+			})
+			.then(() => {
+				resolveAll(supersededResolvers, result);
 			});
-		return writeQueue.then(() => result);
+		writeQueue = run;
+		return run.then(() => result);
 	}
 
 	return new Promise((resolve) => {
+		pendingSaveResolvers.push(resolve);
 		pendingSaveTimer = setTimeout(() => {
+			pendingSaveTimer = null;
+			const resolvers = pendingSaveResolvers;
+			pendingSaveResolvers = [];
 			writeQueue = writeQueue
 				.then(() =>
 					executeSaveToShadowFolder(bookmarksMeta, foldersMeta, searchSettings),
 				)
-				.then(resolve, (err) => {
-					console.error("[SyncStorage] Queued shadow save failed:", err);
-					resolve(false);
-				});
+				.then(
+					(res) => {
+						resolveAll(resolvers, res);
+					},
+					(err) => {
+						console.error("[SyncStorage] Queued shadow save failed:", err);
+						resolveAll(resolvers, false);
+					},
+				);
 		}, 800);
 	});
 }
