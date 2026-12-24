@@ -28,6 +28,7 @@ import type { Folder as FolderType } from "../types";
 import {
 	applyOrganizeMapping,
 	collectAllowedTargetAiFolderIds,
+	resolveBlueprintFoldersForCreation,
 } from "../utils/aiSortUtils";
 import {
 	buildFolderBookmarkCounts,
@@ -116,6 +117,7 @@ export function OrganizeView() {
 		updateBookmark,
 		batchUpdateBookmarks,
 		addFolder,
+		batchAddFolders,
 		updateFolder,
 		deleteFolder,
 		bulkDeleteFolders,
@@ -496,58 +498,25 @@ export function OrganizeView() {
 					mapping,
 				);
 
-				// We will build a mapping cache of aiFolderId -> realFolderId
-				const aiToRealFolderMap: Record<string, string | null> = {};
-
-				// Recursive resolver that handles parent creation first
-				const resolveOrCreateRealFolder = async (
-					aiId: string | null,
-				): Promise<string | null> => {
-					if (!aiId) return null;
-					if (aiToRealFolderMap[aiId] !== undefined) {
-						return aiToRealFolderMap[aiId];
-					}
-
-					const aiFolder = aiFolders.find((f) => f.id === aiId);
-					if (!aiFolder) {
-						aiToRealFolderMap[aiId] = null;
-						return null;
-					}
-
-					// Check if a real folder already exists with the same ID or name (case-insensitive)
-					const existingRealFolder = folders.find(
-						(rf) =>
-							rf.id === aiFolder.id ||
-							rf.name.toLowerCase() === aiFolder.name.toLowerCase(),
+				// Resolve existing real folders and collect all missing blueprint folders
+				const { aiToRealFolderMap, missingFolders } =
+					resolveBlueprintFoldersForCreation(
+						uniqueAiFolderIds,
+						aiFolders,
+						folders,
 					);
 
-					if (existingRealFolder) {
-						aiToRealFolderMap[aiId] = existingRealFolder.id;
-						return existingRealFolder.id;
-					}
-
-					// If not existing, create it recursively
-					// First resolve the parent ID in reality
-					const realParentId = await resolveOrCreateRealFolder(
-						aiFolder.parentId,
+				if (missingFolders.length > 0) {
+					const folderLabel =
+						missingFolders.length === 1 ? "folder" : "folders";
+					setSortStatus(
+						`Creating ${missingFolders.length} missing ${folderLabel}...`,
 					);
-
-					// Create the folder via the store (which now returns a Promise<string> of the new ID)
-					setSortStatus(`Creating folder "${aiFolder.name}"...`);
-					const newRealFolderId = await addFolder({
-						parentId: realParentId,
-						name: aiFolder.name,
-						promptContext: aiFolder.promptContext || "",
-					});
-
-					aiToRealFolderMap[aiId] = newRealFolderId;
-					return newRealFolderId;
-				};
-
-				// Resolve all unique target folders
-				setSortStatus("Creating missing folders...");
-				for (const aiId of uniqueAiFolderIds) {
-					await resolveOrCreateRealFolder(aiId);
+					const createdFolderMap = await batchAddFolders(
+						missingFolders,
+						`Created ${missingFolders.length} AI blueprint ${folderLabel}`,
+					);
+					Object.assign(aiToRealFolderMap, createdFolderMap);
 				}
 
 				// Now map the bookmarks with the resolved real folder IDs
@@ -666,7 +635,7 @@ export function OrganizeView() {
 								}
 								ariaExpanded={isExpanded}
 								onClick={() => toggleExpand(node.id)}
-								className="p-0.5 rounded hover:bg-gray-200 dark:hover:bg-gray-700 text-text-muted hover:text-gray-700 dark:hover:text-gray-200 transition-colors border-0 bg-transparent cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+								className="rounded hover:bg-gray-200 dark:hover:bg-gray-700 text-text-muted hover:text-gray-700 dark:hover:text-gray-200 transition-colors border-0 bg-transparent cursor-pointer"
 							>
 								{isExpanded ? (
 									<ChevronDown size={14} />
@@ -675,10 +644,7 @@ export function OrganizeView() {
 								)}
 							</IconButton>
 						) : (
-							<span
-								className="w-[18px] h-[18px] shrink-0 block"
-								aria-hidden="true"
-							/>
+							<span className="w-6 h-6 shrink-0 block" aria-hidden="true" />
 						)}
 
 						{/* Rename input / folder selection button */}
@@ -741,7 +707,7 @@ export function OrganizeView() {
 								}}
 								aria-pressed={isSelected}
 								onClick={() => setSelectedFolderFilter(node.id)}
-								className="flex-1 min-w-0 flex items-center gap-1.5 text-left border-0 bg-transparent p-0 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+								className="flex-1 min-w-0 min-h-6 flex items-center gap-1.5 text-left border-0 bg-transparent p-0 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
 							>
 								<Folder
 									size={15}
@@ -780,7 +746,7 @@ export function OrganizeView() {
 
 					{/* Action buttons on hover or keyboard focus */}
 					{renamingFolderId !== node.id && (
-						<div className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100 flex items-center gap-0.5 shrink-0 transition-opacity pl-2">
+						<div className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100 flex items-center gap-1 shrink-0 transition-opacity pl-2">
 							{/* Add child folder */}
 							<IconButton
 								ariaLabel={`Create subfolder under ${node.name}`}
@@ -788,10 +754,10 @@ export function OrganizeView() {
 									setAddingChildToParentId(node.id);
 									setNewFolderName("");
 								}}
-								className="p-0.5 hover:text-blue-600 dark:hover:text-blue-400 rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+								className="hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-100/60 dark:hover:bg-blue-900/30 rounded transition-colors cursor-pointer"
 								title="Create subfolder"
 							>
-								<FolderPlus size={12} />
+								<FolderPlus size={13} />
 							</IconButton>
 							{/* Rename */}
 							{!isProtectedFolder(node) && (
@@ -801,10 +767,10 @@ export function OrganizeView() {
 										setRenamingFolderId(node.id);
 										setRenamingName(node.name);
 									}}
-									className="p-0.5 hover:text-amber-600 dark:hover:text-amber-400 rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+									className="hover:text-amber-600 dark:hover:text-amber-400 hover:bg-amber-100/60 dark:hover:bg-amber-900/30 rounded transition-colors cursor-pointer"
 									title="Rename folder"
 								>
-									<Edit3 size={12} />
+									<Edit3 size={13} />
 								</IconButton>
 							)}
 							{/* Delete */}
@@ -812,10 +778,10 @@ export function OrganizeView() {
 								<IconButton
 									ariaLabel={`Delete folder ${node.name}`}
 									onClick={() => handleDeleteFolderConfirm(node.id, node.name)}
-									className="p-0.5 hover:text-red-500 rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+									className="hover:text-red-500 hover:bg-red-100/60 dark:hover:bg-red-900/30 rounded transition-colors cursor-pointer"
 									title="Delete folder"
 								>
-									<Trash2 size={12} />
+									<Trash2 size={13} />
 								</IconButton>
 							)}
 						</div>
@@ -854,17 +820,17 @@ export function OrganizeView() {
 								ariaLabel={`Confirm creating subfolder under ${node.name}`}
 								onClick={() => handleCreateFolder(node.id)}
 								title="Create subfolder"
-								className="p-0.5 bg-blue-600 text-white rounded cursor-pointer"
+								className="bg-blue-600 hover:bg-blue-700 text-white rounded transition-colors cursor-pointer"
 							>
-								<Check size={11} />
+								<Check size={13} />
 							</IconButton>
 							<IconButton
 								ariaLabel="Cancel creating subfolder"
 								onClick={() => setAddingChildToParentId(null)}
 								title="Cancel"
-								className="p-0.5 bg-gray-200 dark:bg-gray-700 text-gray-500 rounded cursor-pointer"
+								className="bg-gray-200 hover:bg-gray-300 dark:bg-gray-700 dark:hover:bg-gray-600 text-gray-600 dark:text-gray-200 rounded transition-colors cursor-pointer"
 							>
-								<X size={11} />
+								<X size={13} />
 							</IconButton>
 						</div>
 					</div>
@@ -885,19 +851,25 @@ export function OrganizeView() {
 	return (
 		<div className="h-full flex gap-6 overflow-hidden max-w-7xl mx-auto">
 			{/* LEFT SIDEBAR: Live Chrome Folder Tree */}
-			<aside className="w-80 flex-shrink-0 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-4 flex flex-col h-[calc(100vh-80px)] shadow-sm">
+			<aside
+				aria-labelledby="folder-tree-heading"
+				className="w-80 flex-shrink-0 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-4 flex flex-col h-[calc(100vh-80px)] shadow-sm"
+			>
 				<div className="flex items-center justify-between pb-3 border-b border-gray-100 dark:border-gray-800 mb-4 shrink-0">
-					<h3 className="font-bold text-sm dark:text-white flex items-center gap-1.5">
+					<h2
+						id="folder-tree-heading"
+						className="font-bold text-sm dark:text-white flex items-center gap-1.5"
+					>
 						<Folder size={16} className="text-blue-500" />
 						Live Chrome Folder Tree
-					</h3>
+					</h2>
 					<button
 						type="button"
 						onClick={() => {
 							setAddingChildToParentId("root");
 							setNewFolderName("");
 						}}
-						className="text-[11px] bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 font-semibold px-2 py-1 rounded-lg transition-colors flex items-center gap-1 cursor-pointer"
+						className="min-h-6 text-[11px] bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 font-semibold px-2 py-1 rounded-lg transition-colors flex items-center gap-1 cursor-pointer"
 						title="Create root folder"
 					>
 						<Plus size={11} />
@@ -933,16 +905,16 @@ export function OrganizeView() {
 							<IconButton
 								ariaLabel="Confirm creating root folder"
 								onClick={() => handleCreateFolder(null)}
-								className="p-1 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors cursor-pointer"
+								className="bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors cursor-pointer"
 							>
-								<Check size={12} />
+								<Check size={13} />
 							</IconButton>
 							<IconButton
 								ariaLabel="Cancel creating root folder"
 								onClick={() => setAddingChildToParentId(null)}
-								className="p-1 bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-200 hover:bg-gray-300 dark:hover:bg-gray-600 rounded-lg transition-colors cursor-pointer"
+								className="bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-200 hover:bg-gray-300 dark:hover:bg-gray-600 rounded-lg transition-colors cursor-pointer"
 							>
-								<X size={12} />
+								<X size={13} />
 							</IconButton>
 						</div>
 					</div>
@@ -1027,12 +999,18 @@ export function OrganizeView() {
 			</aside>
 
 			{/* MAIN WORKSPACE: Bookmarks Dense List Rows */}
-			<main className="flex-1 flex flex-col bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5 h-[calc(100vh-80px)] overflow-hidden shadow-sm">
+			<section
+				aria-labelledby="organize-workspace-heading"
+				className="flex-1 flex flex-col bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5 h-[calc(100vh-80px)] overflow-hidden shadow-sm"
+			>
 				{/* HEADER CONTROLS */}
 				<div className="flex flex-col gap-4 border-b border-gray-100 dark:border-gray-800 pb-4 shrink-0">
 					<div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
 						<div>
-							<h2 className="text-xl font-bold dark:text-white flex items-center gap-2">
+							<h2
+								id="organize-workspace-heading"
+								className="text-xl font-bold dark:text-white flex items-center gap-2"
+							>
 								Reorganize Workspace
 								{selectedFolderFilter !== "all" && (
 									<span className="text-xs font-normal text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 px-2 py-0.5 rounded-md">
@@ -1392,7 +1370,7 @@ export function OrganizeView() {
 														: "Select all visible bookmarks"
 												}
 												onClick={toggleSelectAll}
-												className="p-1 text-text-muted hover:text-gray-700 dark:hover:text-gray-200 cursor-pointer"
+												className="rounded text-text-muted hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-200/70 dark:hover:bg-gray-700/70 transition-colors cursor-pointer"
 											>
 												{allSelected ? (
 													<CheckSquare size={15} className="text-blue-500" />
@@ -1475,7 +1453,7 @@ export function OrganizeView() {
 															: `Select bookmark ${bm.title}`
 													}
 													onClick={() => toggleSelect(bm.id)}
-													className="p-1 text-text-muted hover:text-gray-700 dark:hover:text-gray-200 shrink-0 cursor-pointer"
+													className="rounded text-text-muted hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-200/70 dark:hover:bg-gray-700/70 transition-colors cursor-pointer"
 												>
 													{isChecked ? (
 														<CheckSquare size={14} className="text-blue-500" />
@@ -1723,7 +1701,7 @@ export function OrganizeView() {
 						</div>
 					</div>
 				)}
-			</main>
+			</section>
 
 			{/* REORGANIZE CONFIRMATION MODAL */}
 			{reorganizeConfirm && (

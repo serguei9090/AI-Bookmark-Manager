@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, describe, it } from "node:test";
-import { HEAD_FALLBACK_STATUSES, probeLink } from "./linkProbe";
+import {
+	HEAD_FALLBACK_STATUSES,
+	MAX_REDIRECT_HOPS,
+	probeLink,
+} from "./linkProbe";
 
 interface RecordedCall {
 	url: string;
@@ -258,6 +262,151 @@ describe("probeLink", () => {
 
 		await assert.rejects(promise, /Aborted/u);
 	});
+
+	it("passes redirect: manual and credentials: omit on HEAD, GET fallback, and no-cors HEAD", async () => {
+		const calls: RecordedCall[] = [];
+		const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			calls.push({ url: String(input), init });
+			if (init?.method === "HEAD" && init?.mode !== "no-cors") {
+				return new Response(null, { status: 405 });
+			}
+			if (init?.method === "GET") {
+				throw new TypeError("Failed to fetch");
+			}
+			return new Response(null, { status: 200 });
+		}) as typeof globalThis.fetch;
+
+		await probeLink("https://example.com/check-opts", {
+			fetchImpl: mockFetch,
+		});
+
+		assert.equal(calls.length, 3);
+		for (const call of calls) {
+			assert.equal(call.init?.redirect, "manual");
+			assert.equal(call.init?.credentials, "omit");
+		}
+	});
+
+	it("blocks loopback, private, link-local, and non-HTTP(S) URLs before calling fetch", async () => {
+		const blockedUrls = [
+			"http://127.0.0.1:8080/inert-ssrf-check",
+			"http://localhost:3000/",
+			"http://localhost./",
+			"http://[::1]:8080/",
+			"http://169.254.169.254/latest/meta-data/",
+			"http://10.0.0.1/",
+			"http://172.16.0.1/",
+			"http://192.168.1.1/",
+			"http://[::ffff:127.0.0.1]/",
+			"ftp://example.com/file",
+			"file:///etc/passwd",
+		];
+
+		for (const url of blockedUrls) {
+			let fetchCalls = 0;
+			const mockFetch = (async () => {
+				fetchCalls += 1;
+				return new Response(null, { status: 200 });
+			}) as typeof globalThis.fetch;
+
+			const result = await probeLink(url, { fetchImpl: mockFetch });
+			assert.equal(result.alive, false, `Expected alive: false for ${url}`);
+			assert.equal(fetchCalls, 0, `Expected 0 fetch calls for ${url}`);
+		}
+	});
+
+	it("follows safe public redirects (absolute and relative) up to MAX_REDIRECT_HOPS", async () => {
+		const calls: RecordedCall[] = [];
+		const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			const reqUrl = String(input);
+			calls.push({ url: reqUrl, init });
+			if (reqUrl === "https://example.com/start") {
+				return new Response(null, {
+					status: 302,
+					headers: { location: "/step-2" },
+				});
+			}
+			if (reqUrl === "https://example.com/step-2") {
+				return new Response(null, {
+					status: 301,
+					headers: { location: "https://cdn.example.org/final" },
+				});
+			}
+			return new Response(null, { status: 200 });
+		}) as typeof globalThis.fetch;
+
+		const result = await probeLink("https://example.com/start", {
+			fetchImpl: mockFetch,
+		});
+
+		assert.deepEqual(result, { alive: true, status: 200, message: "OK" });
+		assert.deepEqual(
+			calls.map((c) => c.url),
+			[
+				"https://example.com/start",
+				"https://example.com/step-2",
+				"https://cdn.example.org/final",
+			],
+		);
+	});
+
+	it("aborts redirects to loopback, private, or non-HTTP(S) destinations before issuing second request", async () => {
+		const maliciousLocations = [
+			"http://127.0.0.1:8080/inert-ssrf-check",
+			"http://localhost:8080/",
+			"http://[::1]:8080/",
+			"http://169.254.169.254/latest/meta-data/",
+			"http://10.0.0.1/admin",
+			"file:///etc/passwd",
+		];
+
+		for (const location of maliciousLocations) {
+			const calls: RecordedCall[] = [];
+			const mockFetch = (async (
+				input: RequestInfo | URL,
+				init?: RequestInit,
+			) => {
+				calls.push({ url: String(input), init });
+				return new Response(null, {
+					status: 302,
+					headers: { location },
+				});
+			}) as typeof globalThis.fetch;
+
+			const result = await probeLink("https://example.com/redirect", {
+				fetchImpl: mockFetch,
+			});
+
+			assert.equal(
+				result.alive,
+				false,
+				`Expected alive: false for redirect to ${location}`,
+			);
+			assert.equal(
+				calls.length,
+				1,
+				`Expected only 1 request (redirect stopped before ${location})`,
+			);
+		}
+	});
+
+	it("stops redirect loops once MAX_REDIRECT_HOPS is exceeded", async () => {
+		const calls: RecordedCall[] = [];
+		const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			calls.push({ url: String(input), init });
+			return new Response(null, {
+				status: 302,
+				headers: { location: `https://example.com/hop-${calls.length}` },
+			});
+		}) as typeof globalThis.fetch;
+
+		const result = await probeLink("https://example.com/hop-0", {
+			fetchImpl: mockFetch,
+		});
+
+		assert.equal(result.alive, false);
+		assert.equal(calls.length, MAX_REDIRECT_HOPS + 1);
+	});
 });
 
 describe("probeLink against local HTTP server", () => {
@@ -312,12 +461,41 @@ describe("probeLink against local HTTP server", () => {
 		});
 	});
 
+	/** Test-only fetch adapter that routes public-fixture.example to the local HTTP server */
+	const createLocalServerFetch = (): typeof globalThis.fetch =>
+		((input: RequestInfo | URL, init?: RequestInit) => {
+			const parsed = new URL(String(input));
+			if (parsed.hostname === "public-fixture.example") {
+				return globalThis.fetch(
+					`${baseUrl}${parsed.pathname}${parsed.search}`,
+					init,
+				);
+			}
+			return globalThis.fetch(input, init);
+		}) as typeof globalThis.fetch;
+
+	it("blocks direct loopback requests without contacting the local HTTP server", async () => {
+		headRequests = 0;
+		getRequests = 0;
+
+		const result = await probeLink(`${baseUrl}/inert-ssrf-check`);
+
+		assert.equal(result.alive, false);
+		assert.equal(headRequests, 0);
+		assert.equal(getRequests, 0);
+	});
+
 	it("downloads zero response body bytes for reachable HEAD URLs", async () => {
 		headRequests = 0;
 		getRequests = 0;
 		bodyBytesWritten = 0;
 
-		const result = await probeLink(`${baseUrl}/large-page`);
+		const result = await probeLink(
+			"https://public-fixture.example/large-page",
+			{
+				fetchImpl: createLocalServerFetch(),
+			},
+		);
 
 		assert.deepEqual(result, { alive: true, status: 200, message: "OK" });
 		assert.equal(headRequests, 1);
@@ -329,7 +507,10 @@ describe("probeLink against local HTTP server", () => {
 		headRequests = 0;
 		getRequests = 0;
 
-		const result = await probeLink(`${baseUrl}/head-rejected`);
+		const result = await probeLink(
+			"https://public-fixture.example/head-rejected",
+			{ fetchImpl: createLocalServerFetch() },
+		);
 
 		assert.deepEqual(result, { alive: true, status: 200, message: "OK" });
 		assert.equal(headRequests, 1);

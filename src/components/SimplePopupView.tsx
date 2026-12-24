@@ -22,19 +22,19 @@ import {
 	AI_PROCESSING_STALE_MS,
 	type AIProvider,
 	type Bookmark,
+	type Folder as FolderType,
 	type Settings as SettingsType,
 } from "../types";
-import {
-	getFaviconUrl,
-	getSafeHttpUrl,
-	parseDomainName,
-} from "../utils/urlUtils";
+import { getSafeHttpUrl, parseUrlDisplayInfo } from "../utils/urlUtils";
 import { ActionMenu, type ActionMenuPosition } from "./ui/ActionMenu";
+import { ChipAction } from "./ui/ChipAction";
 import { FormField } from "./ui/FormField";
 import { IconButton } from "./ui/IconButton";
 import { LiveRegion } from "./ui/LiveRegion";
 import { StatusBanner } from "./ui/StatusBanner";
 import { ToggleSwitch } from "./ui/ToggleSwitch";
+
+const SEARCH_BATCH_SIZE = 50;
 
 const isBookmarkProcessing = (b: Bookmark) =>
 	!b.aiFailed &&
@@ -51,19 +51,37 @@ export function SimplePopupView() {
 		deleteBookmark,
 	} = useAppContext();
 	const [searchQuery, setSearchQuery] = useState("");
+	const [visibleLimit, setVisibleLimit] = useState(SEARCH_BATCH_SIZE);
 	const [openMenu, setOpenMenu] = useState<{
 		bookmarkId: string;
 		position: ActionMenuPosition | null;
 	} | null>(null);
 
-	// Forces a re-render every few seconds so a bookmark stuck mid-"processing"
-	// (background run died without ever clearing the marker) automatically
-	// flips over to a failed/retry state once AI_PROCESSING_STALE_MS elapses.
-	const [, forceTick] = useState(0);
+	// Forces a re-render every few seconds only while at least one bookmark is
+	// actively processing so a stuck run automatically flips over to a Retry
+	// state once AI_PROCESSING_STALE_MS elapses, with zero ticks while idle.
+	const [tick, forceTick] = useState(0);
+	const hasActiveProcessing = useMemo(() => {
+		void tick;
+		const checkTime = Date.now();
+		return bookmarks.some(
+			(b) =>
+				!b.aiFailed &&
+				typeof b.aiProcessingStartedAt === "number" &&
+				checkTime - b.aiProcessingStartedAt < AI_PROCESSING_STALE_MS,
+		);
+	}, [bookmarks, tick]);
+
 	useEffect(() => {
-		const timer = setInterval(() => forceTick((t) => t + 1), 5000);
-		return () => clearInterval(timer);
-	}, []);
+		if (!hasActiveProcessing) return;
+		const timer = globalThis.setInterval(() => forceTick((t) => t + 1), 5000);
+		return () => globalThis.clearInterval(timer);
+	}, [hasActiveProcessing]);
+
+	useEffect(() => {
+		void searchQuery;
+		setVisibleLimit(SEARCH_BATCH_SIZE);
+	}, [searchQuery]);
 	const [showSettings, setShowSettings] = useState(false);
 	const [localProvider, setLocalProvider] = useState<AIProvider>("gemini");
 	const [localUrl, setLocalUrl] = useState("");
@@ -216,6 +234,21 @@ export function SimplePopupView() {
 		localMonitoredFolderId,
 	]);
 
+	const folderById = useMemo(() => {
+		const map = new Map<string, FolderType>();
+		for (const folder of folders) {
+			map.set(folder.id, folder);
+		}
+		return map;
+	}, [folders]);
+
+	const effectiveFolderId = useMemo(() => {
+		if (settings.monitoredFolderId) {
+			return settings.monitoredFolderId;
+		}
+		return folders.find((f) => f.name.toLowerCase() === "tosort")?.id ?? "";
+	}, [settings.monitoredFolderId, folders]);
+
 	// Filter bookmarks by search query
 	const filteredBookmarks = useMemo(() => {
 		if (!searchQuery.trim()) {
@@ -233,6 +266,27 @@ export function SimplePopupView() {
 			return terms.every((term) => text.includes(term));
 		});
 	}, [bookmarks, searchQuery]);
+
+	const visibleBookmarks = useMemo(() => {
+		if (!searchQuery.trim()) {
+			return filteredBookmarks;
+		}
+		return filteredBookmarks.slice(0, visibleLimit);
+	}, [filteredBookmarks, searchQuery, visibleLimit]);
+
+	const visibleBookmarkRows = useMemo(
+		() =>
+			visibleBookmarks.map((bm) => ({
+				bm,
+				urlInfo: parseUrlDisplayInfo(bm.url),
+			})),
+		[visibleBookmarks],
+	);
+
+	const remainingMatchCount = Math.max(
+		0,
+		filteredBookmarks.length - visibleBookmarks.length,
+	);
 
 	const actualFailedCount = useMemo(() => {
 		return bookmarks.filter((b) => b.aiFailed).length;
@@ -320,22 +374,26 @@ export function SimplePopupView() {
 	return (
 		<div className="h-full flex flex-col bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 font-sans transition-colors duration-300">
 			{/* HEADER SECTION */}
-			<div className="flex items-center justify-between border-b border-gray-200 dark:border-gray-800 pb-3 mb-4">
+			<header className="flex items-center justify-between border-b border-gray-200 dark:border-gray-800 pb-3 mb-4">
 				{showSettings ? (
-					<button
-						type="button"
-						onClick={() => setShowSettings(false)}
-						className="flex items-center gap-1.5 text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer"
-					>
-						<ArrowLeft size={14} />
-						<span>Back to search</span>
-					</button>
+					<div className="flex items-center gap-2">
+						<h1 className="sr-only">AI Bookmarks</h1>
+						<ChipAction
+							variant="ghost"
+							size="sm"
+							onClick={() => setShowSettings(false)}
+							className="px-1.5 text-gray-500 dark:text-gray-400 hover:text-blue-600 dark:hover:text-blue-400"
+						>
+							<ArrowLeft size={14} aria-hidden="true" />
+							<span>Back to search</span>
+						</ChipAction>
+					</div>
 				) : (
 					<div className="flex items-center gap-2">
 						<span className="w-2.5 h-2.5 rounded-full bg-blue-600 animate-pulse"></span>
-						<span className="font-bold text-xs text-text-muted uppercase tracking-widest">
+						<h1 className="font-bold text-xs text-text-muted uppercase tracking-widest">
 							{searchQuery ? "Search Results" : "Recently added"}
-						</span>
+						</h1>
 					</div>
 				)}
 
@@ -375,20 +433,20 @@ export function SimplePopupView() {
 						/>
 					</IconButton>
 				</div>
-			</div>
+			</header>
 
 			{/* BODY CONTENT AREA */}
-			<div className="flex-1 overflow-y-auto">
+			<main className="flex-1 overflow-y-auto">
 				{showSettings ? (
 					/* COMPACT SETTINGS VIEW */
 					<form
 						onSubmit={handleSaveSettings}
 						className="space-y-4 pr-1 animate-fade-in"
 					>
-						<h3 className="font-bold text-sm text-gray-900 dark:text-white mb-2 flex items-center gap-1.5">
+						<h2 className="font-bold text-sm text-gray-900 dark:text-white mb-2 flex items-center gap-1.5">
 							<Settings size={16} className="text-blue-500" />
 							Popup Parameters
-						</h3>
+						</h2>
 
 						<div className="space-y-3">
 							<div>
@@ -515,27 +573,29 @@ export function SimplePopupView() {
 										Model Selection
 									</label>
 									<div className="flex items-center gap-1.5">
-										<button
-											type="button"
+										<ChipAction
+											variant="emerald"
+											size="xs"
 											onClick={handleTestConnection}
 											disabled={isTesting}
-											className="px-1.5 py-0.5 text-[9px] font-semibold bg-action-emerald-bg hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-action-emerald-fg rounded border border-action-emerald-border transition-all cursor-pointer flex items-center gap-0.5 disabled:opacity-50 active:scale-95 shadow-sm"
+											className="px-2 text-[10px] active:scale-95"
 										>
 											{isTesting ? "Testing..." : "Test Connection"}
-										</button>
-										<button
-											type="button"
+										</ChipAction>
+										<ChipAction
+											variant="blue"
+											size="xs"
 											onClick={handleFetchModels}
 											disabled={isFetching}
-											className="px-1.5 py-0.5 text-[9px] font-semibold bg-action-blue-bg hover:bg-blue-100 dark:hover:bg-blue-900/60 text-action-blue-fg rounded border border-action-blue-border transition-all cursor-pointer flex items-center gap-0.5 disabled:opacity-50 active:scale-95 shadow-sm"
+											className="px-2 text-[10px] bg-action-blue-bg hover:bg-blue-100 dark:hover:bg-blue-900/60 text-action-blue-fg border border-action-blue-border active:scale-95 shadow-sm"
 											title="Fetch live model list"
 										>
 											<RefreshCw
-												size={8}
+												size={10}
 												className={isFetching ? "animate-spin" : ""}
 											/>
 											{isFetching ? "Fetching..." : "Auto-Fetch"}
-										</button>
+										</ChipAction>
 									</div>
 								</div>
 
@@ -710,8 +770,9 @@ export function SimplePopupView() {
 													<span className="text-[10px] text-gray-700 dark:text-gray-200 truncate flex-1 font-medium">
 														{bm.title}
 													</span>
-													<button
-														type="button"
+													<ChipAction
+														variant="blue"
+														size="xs"
 														onClick={() =>
 															triggerAutoOrganize(
 																bm.id,
@@ -721,10 +782,10 @@ export function SimplePopupView() {
 																true,
 															)
 														}
-														className="text-[9px] font-bold bg-blue-50 hover:bg-blue-100 text-blue-700 dark:bg-blue-950/30 dark:text-blue-400 dark:hover:bg-blue-900/30 px-1.5 py-0.5 rounded cursor-pointer transition-all active:scale-95 shrink-0"
+														className="font-bold active:scale-95"
 													>
 														Retry
-													</button>
+													</ChipAction>
 												</div>
 											))}
 										</div>
@@ -796,20 +857,22 @@ export function SimplePopupView() {
 							className="flex items-center justify-between gap-3 p-3 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/40 text-xs text-red-800 dark:text-red-300 animate-fade-in"
 							actions={
 								<div className="flex items-center gap-1.5 shrink-0">
-									<button
-										type="button"
+									<ChipAction
+										variant="primary"
+										size="xs"
 										onClick={handleRetryAllFailed}
-										className="text-[10px] font-bold bg-blue-600 hover:bg-blue-700 text-white px-2.5 py-1 rounded-lg transition-colors cursor-pointer"
+										className="px-2.5 font-bold rounded-lg"
 									>
 										Retry All
-									</button>
-									<button
-										type="button"
+									</ChipAction>
+									<ChipAction
+										variant="neutral"
+										size="xs"
 										onClick={() => setShowSettings(true)}
-										className="text-[10px] font-bold bg-gray-200 hover:bg-gray-300 dark:bg-gray-800 dark:hover:bg-gray-700 text-text-secondary px-2 py-1 rounded-lg transition-colors cursor-pointer"
+										className="font-bold rounded-lg"
 									>
 										View
-									</button>
+									</ChipAction>
 								</div>
 							}
 						>
@@ -843,7 +906,10 @@ export function SimplePopupView() {
 										type="text"
 										placeholder="Search bookmarks by title, URL or tag..."
 										value={searchQuery}
-										onChange={(e) => setSearchQuery(e.target.value)}
+										onChange={(e) => {
+											setSearchQuery(e.target.value);
+											setVisibleLimit(SEARCH_BATCH_SIZE);
+										}}
 										className="w-full pl-9 pr-4 py-2 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl text-xs focus:ring-2 focus:ring-blue-500 focus:bg-white dark:focus:bg-gray-800 outline-none text-gray-900 dark:text-white transition-all"
 									/>
 								</>
@@ -866,9 +932,8 @@ export function SimplePopupView() {
 									</span>
 								</li>
 							) : (
-								filteredBookmarks.map((bm) => {
-									const safeUrl = getSafeHttpUrl(bm.url);
-									const faviconUrl = getFaviconUrl(bm.url);
+								visibleBookmarkRows.map(({ bm, urlInfo }) => {
+									const { safeUrl, faviconUrl, domainName } = urlInfo;
 									return (
 										<li
 											key={bm.id}
@@ -947,7 +1012,7 @@ export function SimplePopupView() {
 														)}
 													</div>
 													<span className="text-[10px] text-text-muted truncate block mt-0.5">
-														{parseDomainName(bm.url)}
+														{domainName}
 													</span>
 												</div>
 											</button>
@@ -955,12 +1020,6 @@ export function SimplePopupView() {
 											{/* Sibling controls */}
 											<div className="flex items-center gap-2 shrink-0">
 												{(() => {
-													const effectiveFolderId =
-														settings.monitoredFolderId ||
-														folders.find(
-															(f) => f.name.toLowerCase() === "tosort",
-														)?.id ||
-														"";
 													const isUnorganized =
 														settings.autoOrganizeEnabled &&
 														effectiveFolderId !== "" &&
@@ -989,9 +1048,10 @@ export function SimplePopupView() {
 																className="text-red-500 shrink-0"
 																title="AI Auto-Organize Failed"
 															/>
-															<button
-																type="button"
-																className="text-[9px] font-bold bg-red-50 hover:bg-red-100 text-red-700 dark:bg-red-950/30 dark:text-red-400 dark:hover:bg-red-900/30 px-1.5 py-0.5 rounded cursor-pointer transition-all active:scale-95 shrink-0 flex items-center gap-0.5"
+															<ChipAction
+																variant="danger"
+																size="xs"
+																className="font-bold active:scale-95 gap-0.5"
 																title="Click to retry AI auto-organization"
 																onClick={(e) => {
 																	e.preventDefault();
@@ -1006,11 +1066,11 @@ export function SimplePopupView() {
 																}}
 															>
 																<RefreshCw
-																	size={8}
+																	size={9}
 																	className="animate-spin-hover"
 																/>
 																<span>Retry</span>
-															</button>
+															</ChipAction>
 														</div>
 													);
 												})()}
@@ -1019,7 +1079,7 @@ export function SimplePopupView() {
 												{bm.folderId && (
 													<span className="text-[9px] font-bold bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 px-1.5 py-0.5 rounded-md flex items-center gap-1 shrink-0">
 														<Folder size={8} aria-hidden="true" />
-														{folders.find((f) => f.id === bm.folderId)?.name}
+														{folderById.get(bm.folderId)?.name}
 													</span>
 												)}
 
@@ -1066,21 +1126,34 @@ export function SimplePopupView() {
 								})
 							)}
 						</ul>
+
+						{remainingMatchCount > 0 && (
+							<button
+								type="button"
+								onClick={() =>
+									setVisibleLimit((prev) => prev + SEARCH_BATCH_SIZE)
+								}
+								className="w-full py-2 px-3 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-xs font-semibold text-gray-700 dark:text-gray-200 transition-colors cursor-pointer"
+							>
+								Show more ({remainingMatchCount} remaining)
+							</button>
+						)}
 					</div>
 				)}
-			</div>
+			</main>
 
 			{/* FOOTER AREA */}
 			{!showSettings && (
-				<div className="border-t border-gray-200 dark:border-gray-800 pt-3 mt-4 flex items-center justify-center flex-shrink-0">
-					<button
-						type="button"
+				<div className="border-t border-gray-200 dark:border-gray-800 pt-2.5 mt-3 flex items-center justify-center flex-shrink-0">
+					<ChipAction
+						variant="ghost"
+						size="sm"
 						onClick={() => handleOpenDashboard()}
-						className="flex items-center justify-center gap-1 text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 transition-colors cursor-pointer"
+						className="text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300"
 					>
 						<LayoutGrid size={12} />
 						<span>Open Full Manager Dashboard</span>
-					</button>
+					</ChipAction>
 				</div>
 			)}
 		</div>
