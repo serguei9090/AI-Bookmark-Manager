@@ -114,10 +114,20 @@ html.dark body {
 	outline-offset: 2px;
 }
 
+.focus-ring-inset:focus-visible {
+	outline: 2px solid var(--color-focus-ring);
+	outline-offset: -2px;
+}
+
 @media (forced-colors: active) {
 	:focus-visible {
 		outline: 2px solid Highlight;
 		outline-offset: 2px;
+	}
+
+	.focus-ring-inset:focus-visible {
+		outline: 2px solid Highlight;
+		outline-offset: -2px;
 	}
 }
 

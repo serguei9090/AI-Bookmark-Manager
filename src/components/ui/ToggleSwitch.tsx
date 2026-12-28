@@ -54,7 +54,7 @@ export function ToggleSwitch({
 			aria-labelledby={ariaLabelledBy}
 			disabled={disabled}
 			onClick={() => onChange(!checked)}
-			className={`${trackSize} rounded-full transition-colors flex items-center cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 ${trackColor} ${className}`.trim()}
+			className={`${trackSize} rounded-full transition-colors flex items-center cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring ${trackColor} ${className}`.trim()}
 		>
 			<div
 				aria-hidden="true"

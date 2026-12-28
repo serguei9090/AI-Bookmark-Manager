@@ -970,7 +970,7 @@ export function SimplePopupView() {
 														? undefined
 														: "Only http:// and https:// links can be opened"
 												}
-												className={`flex-1 text-left flex items-center gap-3 min-w-0 border-0 bg-transparent p-0 outline-none ${
+												className={`flex-1 text-left flex items-center gap-3 min-w-0 border-0 bg-transparent p-0 rounded-lg ${
 													safeUrl ? "cursor-pointer" : "cursor-default"
 												}`}
 											>

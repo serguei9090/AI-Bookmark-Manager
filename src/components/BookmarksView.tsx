@@ -30,6 +30,7 @@ import { IconButton } from "./ui/IconButton";
 import { LiveRegion } from "./ui/LiveRegion";
 import { ModalDialog } from "./ui/ModalDialog";
 import { ProgressBar } from "./ui/ProgressBar";
+import { Select } from "./ui/Select";
 
 export function BookmarksView() {
 	const {
@@ -1047,20 +1048,19 @@ export function BookmarksView() {
 						<span aria-hidden="true">Show</span>
 						<FormField label="Bookmarks per page" srOnly>
 							{(pageSizeId) => (
-								<select
+								<Select
 									id={pageSizeId}
 									value={itemsPerPage}
 									onChange={(e) => {
 										setItemsPerPage(Number(e.target.value));
 										setCurrentPage(1);
 									}}
-									className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-white rounded-lg px-2.5 py-1.5 outline-none text-xs cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
 								>
 									<option value={25}>25 per page</option>
 									<option value={50}>50 per page</option>
 									<option value={100}>100 per page</option>
 									<option value={200}>200 per page</option>
-								</select>
+								</Select>
 							)}
 						</FormField>
 					</div>
