@@ -45,6 +45,7 @@ import { ModalDialog } from "./ui/ModalDialog";
 import { Popover } from "./ui/Popover";
 import { Select } from "./ui/Select";
 import { StatusBanner } from "./ui/StatusBanner";
+import { TextInput } from "./ui/TextInput";
 
 const CHROME_ROOT_IDS = new Set(["0", "1", "2", "3"]);
 
@@ -666,10 +667,12 @@ export function OrganizeView() {
 									className="flex-1 min-w-0"
 								>
 									{(renameInputId) => (
-										<input
+										<TextInput
 											id={renameInputId}
 											type="text"
 											ref={renameInputRef}
+											variant="default"
+											controlSize="none"
 											value={renamingName}
 											onChange={(e) => setRenamingName(e.target.value)}
 											onBlur={() => {
@@ -695,7 +698,7 @@ export function OrganizeView() {
 													setRenamingName("");
 												}
 											}}
-											className="w-full bg-white dark:bg-gray-800 border border-blue-500 rounded px-1.5 py-0.5 text-xs text-gray-900 dark:text-white font-normal focus:outline-none focus:ring-2 focus:ring-blue-500"
+											className="w-full rounded px-1.5 py-0.5 text-xs font-normal"
 										/>
 									)}
 								</FormField>
@@ -806,10 +809,12 @@ export function OrganizeView() {
 								className="flex-1 min-w-0"
 							>
 								{(subfolderInputId) => (
-									<input
+									<TextInput
 										id={subfolderInputId}
 										type="text"
 										ref={(el) => el?.focus()}
+										variant="default"
+										controlSize="none"
 										placeholder="New subfolder..."
 										value={newFolderName}
 										onChange={(e) => setNewFolderName(e.target.value)}
@@ -817,7 +822,7 @@ export function OrganizeView() {
 											if (e.key === "Enter") handleCreateFolder(node.id);
 											if (e.key === "Escape") setAddingChildToParentId(null);
 										}}
-										className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded px-1.5 py-0.5 text-xs text-gray-900 dark:text-white"
+										className="w-full rounded px-1.5 py-0.5 text-xs"
 									/>
 								)}
 							</FormField>
@@ -892,10 +897,12 @@ export function OrganizeView() {
 								className="flex-1 min-w-0"
 							>
 								{(rootFolderInputId) => (
-									<input
+									<TextInput
 										id={rootFolderInputId}
 										type="text"
 										ref={(el) => el?.focus()}
+										variant="default"
+										controlSize="none"
 										placeholder="New root folder..."
 										value={newFolderName}
 										onChange={(e) => setNewFolderName(e.target.value)}
@@ -903,7 +910,7 @@ export function OrganizeView() {
 											if (e.key === "Enter") handleCreateFolder(null);
 											if (e.key === "Escape") setAddingChildToParentId(null);
 										}}
-										className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded px-2 py-1 text-xs text-gray-900 dark:text-white"
+										className="w-full rounded px-2 py-1 text-xs"
 									/>
 								)}
 							</FormField>
@@ -1116,13 +1123,15 @@ export function OrganizeView() {
 										className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
 										size={15}
 									/>
-									<input
+									<TextInput
 										id={searchId}
 										type="text"
+										variant="subtle"
+										controlSize="none"
 										placeholder="Search visible bookmarks..."
 										value={search}
 										onChange={(e) => setSearch(e.target.value)}
-										className="w-full pl-9 pr-3 py-1.5 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 text-xs outline-none focus:ring-2 focus:ring-blue-500 transition-colors"
+										className="w-full pl-9 pr-3 py-1.5 text-xs"
 									/>
 								</>
 							)}
@@ -1244,14 +1253,16 @@ export function OrganizeView() {
 										className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400"
 										size={14}
 									/>
-									<input
+									<TextInput
 										ref={bulkMoveSearchInputRef}
 										type="text"
+										variant="subtle"
+										controlSize="none"
 										aria-label="Search folders"
 										placeholder="Search folders..."
 										value={bulkMoveSearch}
 										onChange={(e) => setBulkMoveSearch(e.target.value)}
-										className="w-full pl-8 pr-2.5 py-2 bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg text-xs text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 outline-none focus:ring-1 focus:ring-blue-500 transition-colors"
+										className="w-full pl-8 pr-2.5 py-2 rounded-lg text-xs"
 									/>
 								</div>
 								<div className="flex-1 overflow-y-auto space-y-0.5 pr-0.5 scrollbar-thin">
@@ -1512,8 +1523,10 @@ export function OrganizeView() {
 											<td className="p-3">
 												<FormField label={`Folder for ${bm.title}`} srOnly>
 													{(rowFolderId) => (
-														<select
+														<Select
 															id={rowFolderId}
+															variant="subtle"
+															controlSize="sm"
 															value={bm.folderId || "none"}
 															onChange={(e) => {
 																const val = e.target.value;
@@ -1523,7 +1536,7 @@ export function OrganizeView() {
 																	manuallyAssigned: true, // Manual changes trigger lock
 																});
 															}}
-															className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg px-2 py-1 text-xs text-gray-700 dark:text-white outline-none focus:ring-1 focus:ring-blue-500 font-medium cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+															className="w-full rounded-lg font-medium"
 														>
 															<option value="none">
 																🌐 Root / Uncategorized
@@ -1533,7 +1546,7 @@ export function OrganizeView() {
 																	📁 {f.name}
 																</option>
 															))}
-														</select>
+														</Select>
 													)}
 												</FormField>
 											</td>

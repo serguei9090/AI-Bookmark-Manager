@@ -31,6 +31,7 @@ import { LiveRegion } from "./ui/LiveRegion";
 import { ModalDialog } from "./ui/ModalDialog";
 import { ProgressBar } from "./ui/ProgressBar";
 import { Select } from "./ui/Select";
+import { TextInput } from "./ui/TextInput";
 
 export function BookmarksView() {
 	const {
@@ -493,14 +494,16 @@ export function BookmarksView() {
 							>
 								Web URL
 							</label>
-							<input
+							<TextInput
 								id="new-url"
 								type="text"
 								required
+								variant="default"
+								controlSize="lg"
 								placeholder="https://example.com/some-docs"
 								value={newUrl}
 								onChange={(e) => setNewUrl(e.target.value)}
-								className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-xl px-4 py-2.5 dark:text-white"
+								className="w-full rounded-xl"
 							/>
 						</div>
 						<div>
@@ -510,13 +513,15 @@ export function BookmarksView() {
 							>
 								Friendly Title (Optional)
 							</label>
-							<input
+							<TextInput
 								id="new-title"
 								type="text"
+								variant="default"
+								controlSize="lg"
 								placeholder="Leave blank to parse from Domain"
 								value={newTitle}
 								onChange={(e) => setNewTitle(e.target.value)}
-								className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-xl px-4 py-2.5 dark:text-white"
+								className="w-full rounded-xl"
 							/>
 						</div>
 					</div>
@@ -529,11 +534,13 @@ export function BookmarksView() {
 							>
 								Destination Folder
 							</label>
-							<select
+							<Select
 								id="new-folder"
+								variant="default"
+								controlSize="lg"
 								value={newFolderId}
 								onChange={(e) => setNewFolderId(e.target.value)}
-								className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-xl px-4 py-2.5 dark:text-white"
+								className="w-full rounded-xl"
 							>
 								<option value="none">-- Uncategorized root directory --</option>
 								{folders.map((f) => (
@@ -541,7 +548,7 @@ export function BookmarksView() {
 										{f.name}
 									</option>
 								))}
-							</select>
+							</Select>
 						</div>
 						<div>
 							<label
@@ -550,13 +557,15 @@ export function BookmarksView() {
 							>
 								Initial Tags (Comma separated)
 							</label>
-							<input
+							<TextInput
 								id="new-tags"
 								type="text"
+								variant="default"
+								controlSize="lg"
 								placeholder="e.g. tutorial, css, favorite"
 								value={newTagsString}
 								onChange={(e) => setNewTagsString(e.target.value)}
-								className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-xl px-4 py-2.5 dark:text-white"
+								className="w-full rounded-xl"
 							/>
 						</div>
 					</div>
@@ -593,13 +602,15 @@ export function BookmarksView() {
 								className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400"
 								size={18}
 							/>
-							<input
+							<TextInput
 								id={searchId}
 								type="text"
+								variant="default"
+								controlSize="none"
 								placeholder="Search tags, friendly title, URLs, or summarized context..."
 								value={search}
 								onChange={(e) => setSearch(e.target.value)}
-								className="w-full pl-11 pr-4 py-2.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-blue-500 dark:text-white text-sm"
+								className="w-full pl-11 pr-4 py-2.5 rounded-xl text-sm"
 							/>
 						</>
 					)}
@@ -611,11 +622,13 @@ export function BookmarksView() {
 					className="w-full sm:w-56"
 				>
 					{(folderFilterId) => (
-						<select
+						<Select
 							id={folderFilterId}
+							variant="default"
+							controlSize="lg"
 							value={selectedFolderFilter}
 							onChange={(e) => setSelectedFolderFilter(e.target.value)}
-							className="w-full bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-2.5 dark:text-white text-sm focus:ring-2 focus:ring-blue-500"
+							className="w-full rounded-xl"
 						>
 							<option value="all">📁 All Folders</option>
 							<option value="uncategorized">📂 Uncategorized</option>
@@ -627,7 +640,7 @@ export function BookmarksView() {
 									{f.name}
 								</option>
 							))}
-						</select>
+						</Select>
 					)}
 				</FormField>
 			</div>
@@ -817,9 +830,11 @@ export function BookmarksView() {
 												>
 													<FormField label={`Add tag for ${bm.title}`} srOnly>
 														{(tagInputId) => (
-															<input
+															<TextInput
 																id={tagInputId}
 																type="text"
+																variant="default"
+																controlSize="xs"
 																placeholder="Add tag..."
 																value={tagInputValue}
 																onChange={(e) =>
@@ -847,7 +862,7 @@ export function BookmarksView() {
 																	setEditingTagsId(null);
 																	setTagInputValue("");
 																}}
-																className="text-[10px] px-2 py-0.5 rounded-md border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-800 dark:text-white outline-none w-20 focus:ring-1 focus:ring-blue-500"
+																className="rounded-md w-20"
 															/>
 														)}
 													</FormField>

@@ -49,7 +49,9 @@ import {
 } from "../utils/urlUtils";
 import { FormField } from "./ui/FormField";
 import { IconButton } from "./ui/IconButton";
+import { Select } from "./ui/Select";
 import { TabList } from "./ui/TabList";
+import { TextInput } from "./ui/TextInput";
 
 type ScanResult = LinkCheckResult;
 
@@ -1161,14 +1163,16 @@ export function ToolsView() {
 												>
 													Scan Scope Folder
 												</label>
-												<select
+												<Select
 													id="folder-scope"
+													variant="subtle"
+													controlSize="md"
 													value={selectedFolderId}
 													onChange={(e) =>
 														handleFolderScopeChange(e.target.value)
 													}
 													disabled={scanState === "scanning"}
-													className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-2 dark:text-white text-xs outline-none focus:ring-1 focus:ring-blue-500"
+													className="w-full"
 												>
 													<option value="all">
 														📁 All Bookmarks ({bookmarks.length})
@@ -1179,7 +1183,7 @@ export function ToolsView() {
 															{folderCountsMap.get(f.id)?.total ?? 0})
 														</option>
 													))}
-												</select>
+												</Select>
 											</div>
 											{/* Info labels */}
 											<div className="flex items-center gap-4 pt-4 sm:pt-0">
@@ -1362,15 +1366,17 @@ export function ToolsView() {
 																		className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
 																		size={14}
 																	/>
-																	<input
+																	<TextInput
 																		id={healthSearchId}
 																		type="text"
+																		variant="subtle"
+																		controlSize="none"
 																		placeholder="Search scan findings..."
 																		value={healthSearch}
 																		onChange={(e) =>
 																			setHealthSearch(e.target.value)
 																		}
-																		className="w-full pl-8 pr-3 py-1.5 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl dark:text-white text-xs outline-none focus:ring-1 focus:ring-blue-500"
+																		className="w-full pl-8 pr-3 py-1.5 text-xs"
 																	/>
 																</>
 															)}
@@ -1460,15 +1466,17 @@ export function ToolsView() {
 																					srOnly
 																				>
 																					{(editTitleId) => (
-																						<input
+																						<TextInput
 																							id={editTitleId}
 																							type="text"
+																							variant="subtle"
+																							controlSize="sm"
 																							value={editTitle}
 																							onChange={(e) =>
 																								setEditTitle(e.target.value)
 																							}
 																							placeholder="Bookmark title..."
-																							className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded px-2.5 py-1.5 text-xs dark:text-white"
+																							className="w-full rounded"
 																						/>
 																					)}
 																				</FormField>
@@ -1477,9 +1485,11 @@ export function ToolsView() {
 																					srOnly
 																				>
 																					{(editUrlId) => (
-																						<input
+																						<TextInput
 																							id={editUrlId}
 																							type="text"
+																							variant="subtle"
+																							controlSize="sm"
 																							value={editUrl}
 																							onChange={(e) => {
 																								setEditUrl(e.target.value);
@@ -1487,7 +1497,7 @@ export function ToolsView() {
 																									setEditUrlError(null);
 																							}}
 																							placeholder="Bookmark URL..."
-																							className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded px-2.5 py-1.5 text-xs dark:text-white font-mono"
+																							className="w-full rounded font-mono"
 																						/>
 																					)}
 																				</FormField>
@@ -1826,15 +1836,17 @@ export function ToolsView() {
 												className="flex-1"
 											>
 												{(newIgnoredDomainId) => (
-													<input
+													<TextInput
 														id={newIgnoredDomainId}
 														type="text"
+														variant="subtle"
+														controlSize="md"
 														placeholder="e.g. dev.local"
 														value={newIgnoredDomain}
 														onChange={(e) =>
 															setNewIgnoredDomain(e.target.value)
 														}
-														className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-blue-500 dark:text-white font-mono"
+														className="w-full font-mono"
 													/>
 												)}
 											</FormField>
@@ -1866,15 +1878,17 @@ export function ToolsView() {
 																className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted dark:text-gray-500"
 																size={12}
 															/>
-															<input
+															<TextInput
 																id={ignoredSearchId}
 																type="text"
+																variant="subtle"
+																controlSize="none"
 																placeholder="Filter domains..."
 																value={ignoredSearch}
 																onChange={(e) =>
 																	setIgnoredSearch(e.target.value)
 																}
-																className="w-full pl-7 pr-3 py-1 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl dark:text-white text-xs outline-none focus:ring-1 focus:ring-blue-500"
+																className="w-full pl-7 pr-3 py-1 text-xs"
 															/>
 														</>
 													)}

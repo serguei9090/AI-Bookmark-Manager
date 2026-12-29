@@ -25,7 +25,10 @@ import {
 import { ChipAction } from "./ui/ChipAction";
 import { FormField } from "./ui/FormField";
 import { LiveRegion } from "./ui/LiveRegion";
+import { RangeSlider } from "./ui/RangeSlider";
+import { Select } from "./ui/Select";
 import { StatusBanner } from "./ui/StatusBanner";
+import { TextInput } from "./ui/TextInput";
 import { ToggleSwitch } from "./ui/ToggleSwitch";
 
 export function SettingsView() {
@@ -164,9 +167,11 @@ export function SettingsView() {
 							>
 								AI Provider
 							</label>
-							<select
+							<Select
 								id="ai-provider"
-								className="w-full bg-white dark:bg-gray-900 border border-border-control rounded-xl px-4 py-2.5 dark:text-white focus:ring-2 focus:ring-focus-ring transition-all font-medium"
+								variant="field"
+								controlSize="lg"
+								className="w-full font-medium"
 								value={settings.provider}
 								onChange={(e) =>
 									setSettings({
@@ -182,7 +187,7 @@ export function SettingsView() {
 								<option value="ollama">Ollama (Localhost Engine)</option>
 								<option value="lmstudio">LMStudio (Local Inference)</option>
 								<option value="custom">Custom JSON API Endpoint</option>
-							</select>
+							</Select>
 						</div>
 
 						<FormField
@@ -245,9 +250,11 @@ export function SettingsView() {
 									</StatusBanner>
 
 									<div className="flex gap-2 min-w-0">
-										<select
+										<Select
 											id={modelSelectId}
-											className="flex-1 min-w-0 w-full bg-white dark:bg-gray-900 border border-border-control rounded-xl px-4 py-2.5 dark:text-white focus:ring-2 focus:ring-focus-ring transition-all font-mono text-sm"
+											variant="field"
+											controlSize="lg"
+											className="flex-1 min-w-0 w-full font-mono"
 											value={isCustom ? "custom-defined" : settings.model}
 											onChange={(e) => {
 												const mVal = e.target.value;
@@ -280,7 +287,7 @@ export function SettingsView() {
 											<option value="custom-defined">
 												— Enter custom model name —
 											</option>
-										</select>
+										</Select>
 									</div>
 
 									{fetchedModels.length === 0 && !fetchError && (
@@ -313,15 +320,17 @@ export function SettingsView() {
 							>
 								Custom Defined Model Identifier
 							</label>
-							<input
+							<TextInput
 								id="custom-model-id"
 								type="text"
+								variant="field"
+								controlSize="lg"
 								placeholder="e.g. llama-3.1-custom-Q4"
 								value={settings.model}
 								onChange={(e) =>
 									setSettings({ ...settings, model: e.target.value })
 								}
-								className="w-full bg-white dark:bg-gray-900 border border-gray-300 dark:border-gray-700 rounded-xl px-4 py-2.5 dark:text-white focus:ring-2 focus:ring-blue-500 transition-all font-mono"
+								className="w-full font-mono"
 							/>
 						</div>
 					)}
@@ -359,9 +368,11 @@ export function SettingsView() {
 													: settings.customUrl || "http://localhost:8080/v1"}
 								</code>
 							</span>
-							<input
+							<TextInput
 								id="endpoint-url"
 								type="text"
+								variant="field-subtle"
+								controlSize="lg"
 								placeholder={
 									settings.provider === "gemini"
 										? "https://generativelanguage.googleapis.com"
@@ -396,7 +407,7 @@ export function SettingsView() {
 										setSettings({ ...settings, lmstudioUrl: val });
 									else setSettings({ ...settings, customUrl: val });
 								}}
-								className="w-full bg-gray-50 dark:bg-gray-900 border border-border-control rounded-xl px-4 py-2.5 dark:text-white font-mono text-sm"
+								className="w-full font-mono"
 							/>
 						</div>
 
@@ -407,9 +418,11 @@ export function SettingsView() {
 							>
 								API Key / Secret Token
 							</label>
-							<input
+							<TextInput
 								id="api-key"
 								type="password"
+								variant="field-subtle"
+								controlSize="lg"
 								placeholder={
 									settings.provider === "gemini"
 										? "Enter your Gemini API key..."
@@ -441,7 +454,7 @@ export function SettingsView() {
 										setSettings({ ...settings, lmstudioApiKey: val });
 									else setSettings({ ...settings, customApiKey: val });
 								}}
-								className="w-full bg-gray-50 dark:bg-gray-900 border border-border-control rounded-xl px-4 py-2.5 dark:text-white font-mono text-sm"
+								className="w-full font-mono"
 							/>
 						</div>
 					</div>
@@ -454,14 +467,16 @@ export function SettingsView() {
 						>
 							System Instructions (Context Injection Prompt)
 						</label>
-						<input
+						<TextInput
 							id="system-instructions"
 							type="text"
+							variant="field-subtle"
+							controlSize="lg"
 							value={settings.systemPrompt}
 							onChange={(e) =>
 								setSettings({ ...settings, systemPrompt: e.target.value })
 							}
-							className="w-full bg-gray-50 dark:bg-gray-900 border border-border-control rounded-xl px-4 py-2.5 dark:text-white text-sm focus:ring-2 focus:ring-focus-ring outline-none"
+							className="w-full"
 							placeholder="Default: You are an intelligent bookmark manager assistant."
 						/>
 						<span className="block text-[11px] text-text-muted mt-1.5">
@@ -486,9 +501,8 @@ export function SettingsView() {
 									{settings.temperature}
 								</span>
 							</div>
-							<input
+							<RangeSlider
 								id="setting-temp"
-								type="range"
 								min="0.0"
 								max="1.2"
 								step="0.05"
@@ -499,7 +513,6 @@ export function SettingsView() {
 										temperature: parseFloat(e.target.value),
 									})
 								}
-								className="w-full h-2 bg-gray-300 dark:bg-gray-700 rounded-lg appearance-none cursor-pointer accent-purple-600"
 							/>
 							<div className="flex justify-between text-[11px] text-text-muted mt-1.5">
 								<span>0.0 (Precise)</span>
@@ -525,9 +538,11 @@ export function SettingsView() {
 									Auto
 								</ChipAction>
 							</div>
-							<input
+							<TextInput
 								id="setting-max-tokens"
 								type="number"
+								variant="field"
+								controlSize="lg"
 								min="0"
 								step="128"
 								value={settings.maxTokens}
@@ -539,7 +554,7 @@ export function SettingsView() {
 									});
 								}}
 								placeholder="e.g. 4096, 32768, 128000"
-								className="w-full bg-white dark:bg-gray-900 border border-border-control rounded-xl px-4 py-2.5 dark:text-white font-mono text-sm focus:ring-2 focus:ring-purple-500 outline-none transition-all"
+								className="w-full font-mono"
 							/>
 							<span className="block text-[11px] text-text-muted mt-1.5">
 								{modelMeta[settings.model]?.outputTokenLimit
@@ -568,9 +583,11 @@ export function SettingsView() {
 									Default (15)
 								</ChipAction>
 							</div>
-							<input
+							<TextInput
 								id="setting-requests-limit"
 								type="number"
+								variant="field"
+								controlSize="lg"
 								min="0"
 								step="1"
 								value={settings.apiRequestsPerMinute ?? 15}
@@ -584,7 +601,7 @@ export function SettingsView() {
 									});
 								}}
 								placeholder="e.g. 15, 60, 0"
-								className="w-full bg-white dark:bg-gray-900 border border-border-control rounded-xl px-4 py-2.5 dark:text-white font-mono text-sm focus:ring-2 focus:ring-purple-500 outline-none transition-all"
+								className="w-full font-mono"
 							/>
 							<span className="block text-[11px] text-text-muted mt-1.5">
 								Requests Per Minute limit (e.g. for free Gemini API) · 0 =
@@ -618,9 +635,8 @@ export function SettingsView() {
 								: 10}
 						</span>
 					</div>
-					<input
+					<RangeSlider
 						id="setting-history-limit"
-						type="range"
 						min="5"
 						max="50"
 						step="1"
@@ -635,7 +651,6 @@ export function SettingsView() {
 								maxHistoryEntries: parseInt(e.target.value, 10),
 							})
 						}
-						className="w-full h-2 bg-gray-200 dark:bg-gray-700 rounded-lg appearance-none cursor-pointer accent-purple-600"
 					/>
 					<div className="flex justify-between text-[11px] text-text-muted mt-1.5">
 						<span>5 entries</span>
@@ -684,8 +699,10 @@ export function SettingsView() {
 							>
 								Monitored Bookmark Folder
 							</label>
-							<select
+							<Select
 								id="monitored-folder"
+								variant="field-subtle"
+								controlSize="lg"
 								value={settings.monitoredFolderId ?? ""}
 								onChange={(e) =>
 									setSettings({
@@ -693,7 +710,7 @@ export function SettingsView() {
 										monitoredFolderId: e.target.value,
 									})
 								}
-								className="w-full bg-gray-50 dark:bg-gray-900 border border-gray-300 dark:border-gray-700 rounded-xl px-4 py-2.5 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition-all"
+								className="w-full"
 							>
 								<option value="">
 									— Auto-create ToSort folder (Default) —
@@ -703,7 +720,7 @@ export function SettingsView() {
 										{f.name}
 									</option>
 								))}
-							</select>
+							</Select>
 							<p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1.5">
 								Select a folder to monitor. If you choose the default option, a
 								folder named <strong>ToSort</strong> will be automatically

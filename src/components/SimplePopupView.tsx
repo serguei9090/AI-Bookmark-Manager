@@ -31,7 +31,9 @@ import { ChipAction } from "./ui/ChipAction";
 import { FormField } from "./ui/FormField";
 import { IconButton } from "./ui/IconButton";
 import { LiveRegion } from "./ui/LiveRegion";
+import { Select } from "./ui/Select";
 import { StatusBanner } from "./ui/StatusBanner";
+import { TextInput } from "./ui/TextInput";
 import { ToggleSwitch } from "./ui/ToggleSwitch";
 
 const SEARCH_BATCH_SIZE = 50;
@@ -456,8 +458,10 @@ export function SimplePopupView() {
 								>
 									AI Provider
 								</label>
-								<select
+								<Select
 									id="popup-provider-select"
+									variant="subtle"
+									controlSize="md"
 									value={localProvider}
 									onChange={(e) => {
 										const prov = e.target.value as AIProvider;
@@ -489,14 +493,14 @@ export function SimplePopupView() {
 											setLocalModel("");
 										}
 									}}
-									className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-xl px-3 py-2 text-xs font-semibold dark:text-white focus:ring-2 focus:ring-blue-500 outline-none"
+									className="w-full font-semibold"
 								>
 									<option value="gemini">Google Gemini</option>
 									<option value="openai">OpenAI (GPT Engine)</option>
 									<option value="ollama">Ollama (Localhost)</option>
 									<option value="lmstudio">LMStudio (Local)</option>
 									<option value="custom">Custom API Endpoint</option>
-								</select>
+								</Select>
 							</div>
 
 							<div>
@@ -524,16 +528,18 @@ export function SimplePopupView() {
 										{activeUrl}
 									</code>
 								</span>
-								<input
+								<TextInput
 									id="popup-endpoint-url"
 									type="text"
+									variant="subtle"
+									controlSize="md"
 									placeholder={defaultUrl}
 									value={localUrl}
 									onChange={(e) => {
 										setLocalUrl(e.target.value);
 										setTestStatus(null);
 									}}
-									className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-xl px-3 py-2 text-xs font-mono dark:text-white focus:ring-2 focus:ring-blue-500 outline-none"
+									className="w-full font-mono"
 								/>
 							</div>
 
@@ -544,9 +550,11 @@ export function SimplePopupView() {
 								>
 									API Key / Secret Token
 								</label>
-								<input
+								<TextInput
 									id="popup-api-key"
 									type="password"
+									variant="subtle"
+									controlSize="md"
 									placeholder={
 										localProvider === "gemini"
 											? "Enter your Gemini API key..."
@@ -560,7 +568,7 @@ export function SimplePopupView() {
 										setLocalApiKey(e.target.value);
 										setTestStatus(null);
 									}}
-									className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-xl px-3 py-2 text-xs font-mono dark:text-white focus:ring-2 focus:ring-blue-500 outline-none"
+									className="w-full font-mono"
 								/>
 							</div>
 
@@ -627,8 +635,10 @@ export function SimplePopupView() {
 									<span className="break-all">{fetchError}</span>
 								</StatusBanner>
 
-								<select
+								<Select
 									id="popup-model-select"
+									variant="subtle"
+									controlSize="md"
 									value={isCustom ? "custom-defined" : localModel}
 									onChange={(e) => {
 										const mVal = e.target.value;
@@ -640,7 +650,7 @@ export function SimplePopupView() {
 											setLocalModel(mVal);
 										}
 									}}
-									className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-xl px-3 py-2 text-xs font-mono dark:text-white focus:ring-2 focus:ring-blue-500 outline-none"
+									className="w-full font-mono"
 								>
 									{fetchedModels.length === 0 ? (
 										<option value={localModel || ""} disabled>
@@ -656,7 +666,7 @@ export function SimplePopupView() {
 									<option value="custom-defined">
 										— Enter custom model name —
 									</option>
-								</select>
+								</Select>
 
 								{fetchedModels.length === 0 && !fetchError && (
 									<p className="text-[9px] text-gray-400 dark:text-gray-500 mt-1">
@@ -682,13 +692,15 @@ export function SimplePopupView() {
 									>
 										Custom Defined Model Identifier
 									</label>
-									<input
+									<TextInput
 										id="popup-custom-model"
 										type="text"
+										variant="default"
+										controlSize="md"
 										placeholder="e.g. llama-3.1-custom-Q4"
 										value={localModel}
 										onChange={(e) => setLocalModel(e.target.value)}
-										className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-xl px-3 py-2 text-xs font-mono dark:text-white focus:ring-2 focus:ring-blue-500 outline-none"
+										className="w-full rounded-xl font-mono"
 									/>
 								</div>
 							)}
@@ -723,13 +735,15 @@ export function SimplePopupView() {
 										>
 											Monitored Folder
 										</label>
-										<select
+										<Select
 											id="popup-monitored-folder"
+											variant="subtle"
+											controlSize="sm"
 											value={localMonitoredFolderId}
 											onChange={(e) =>
 												setLocalMonitoredFolderId(e.target.value)
 											}
-											className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-xl px-3 py-1.5 text-xs dark:text-white focus:ring-2 focus:ring-blue-500 outline-none"
+											className="w-full"
 										>
 											<option value="">
 												— Auto-create ToSort folder (Default) —
@@ -739,7 +753,7 @@ export function SimplePopupView() {
 													{f.name}
 												</option>
 											))}
-										</select>
+										</Select>
 									</div>
 								)}
 
@@ -901,16 +915,18 @@ export function SimplePopupView() {
 										className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400"
 										size={14}
 									/>
-									<input
+									<TextInput
 										id={popupSearchId}
 										type="text"
+										variant="subtle"
+										controlSize="none"
 										placeholder="Search bookmarks by title, URL or tag..."
 										value={searchQuery}
 										onChange={(e) => {
 											setSearchQuery(e.target.value);
 											setVisibleLimit(SEARCH_BATCH_SIZE);
 										}}
-										className="w-full pl-9 pr-4 py-2 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl text-xs focus:ring-2 focus:ring-blue-500 focus:bg-white dark:focus:bg-gray-800 outline-none text-gray-900 dark:text-white transition-all"
+										className="w-full pl-9 pr-4 py-2 text-xs focus:bg-white dark:focus:bg-gray-800"
 									/>
 								</>
 							)}

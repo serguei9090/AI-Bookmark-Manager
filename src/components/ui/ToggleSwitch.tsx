@@ -42,7 +42,7 @@ export function ToggleSwitch({
 	const knobTranslate = checked
 		? KNOB_TRANSLATE_CLASSES[size]
 		: "translate-x-0";
-	const trackColor = checked ? "bg-blue-600" : "bg-gray-300";
+	const trackColor = checked ? "bg-toggle-track-on" : "bg-toggle-track-off";
 
 	return (
 		<button

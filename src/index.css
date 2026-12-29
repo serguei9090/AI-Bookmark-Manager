@@ -16,6 +16,9 @@
 	--color-border-control: #64748b;
 	--color-border-subtle: #cbd5e1;
 	--color-focus-ring: #2563eb;
+	--color-toggle-track-off: #64748b;
+	--color-toggle-track-on: #155dfc;
+	--color-slider-track: #64748b;
 
 	--color-danger: #dc2626;
 	--color-danger-hover: #b91c1c;
@@ -60,6 +63,9 @@
 	--color-border-control: #7c8aa0;
 	--color-border-subtle: #334155;
 	--color-focus-ring: #60a5fa;
+	--color-toggle-track-off: #7c8aa0;
+	--color-toggle-track-on: #2b7fff;
+	--color-slider-track: #7e8ca2;
 
 	--color-danger: #dc2626;
 	--color-danger-hover: #b91c1c;
