@@ -16,7 +16,7 @@ export type IconButtonProps = Readonly<{
 }>;
 
 const BASE_ICON_BUTTON_CLASSES =
-	"inline-flex items-center justify-center min-w-6 min-h-6 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500";
+	"inline-flex items-center justify-center min-w-6 min-h-6 shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring";
 
 export function IconButton({
 	ariaLabel,

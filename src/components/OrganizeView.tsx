@@ -43,6 +43,7 @@ import { FormField } from "./ui/FormField";
 import { IconButton } from "./ui/IconButton";
 import { ModalDialog } from "./ui/ModalDialog";
 import { Popover } from "./ui/Popover";
+import { Select } from "./ui/Select";
 import { StatusBanner } from "./ui/StatusBanner";
 
 const CHROME_ROOT_IDS = new Set(["0", "1", "2", "3"]);
@@ -1134,20 +1135,21 @@ export function OrganizeView() {
 							className="w-full sm:w-36"
 						>
 							{(lockFilterId) => (
-								<select
+								<Select
 									id={lockFilterId}
+									variant="subtle"
 									value={filterLock}
 									onChange={(e) =>
 										setFilterLock(
 											e.target.value as "all" | "locked" | "unlocked",
 										)
 									}
-									className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-2.5 py-1.5 text-gray-700 dark:text-white text-xs outline-none cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+									className="w-full"
 								>
 									<option value="all">🔒 All Lock States</option>
 									<option value="locked">🔒 Locked Only</option>
 									<option value="unlocked">🔓 Unlocked Only</option>
-								</select>
+								</Select>
 							)}
 						</FormField>
 
@@ -1158,21 +1160,22 @@ export function OrganizeView() {
 							className="w-full sm:w-36"
 						>
 							{(sortFieldId) => (
-								<select
+								<Select
 									id={sortFieldId}
+									variant="subtle"
 									value={sortField}
 									onChange={(e) =>
 										setSortField(
 											e.target.value as "date" | "title" | "folder" | "domain",
 										)
 									}
-									className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-2.5 py-1.5 text-gray-700 dark:text-white text-xs outline-none cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+									className="w-full"
 								>
 									<option value="date">📅 Sort: Date Added</option>
 									<option value="title">🔤 Sort: Title</option>
 									<option value="folder">📁 Sort: Folder</option>
 									<option value="domain">🌐 Sort: Domain</option>
-								</select>
+								</Select>
 							)}
 						</FormField>
 					</div>
@@ -1668,20 +1671,19 @@ export function OrganizeView() {
 							<span aria-hidden="true">Show</span>
 							<FormField label="Bookmarks per page" srOnly>
 								{(pageSizeId) => (
-									<select
+									<Select
 										id={pageSizeId}
 										value={itemsPerPage}
 										onChange={(e) => {
 											setItemsPerPage(Number(e.target.value));
 											setCurrentPage(1);
 										}}
-										className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-white rounded-lg px-2.5 py-1.5 outline-none text-xs cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
 									>
 										<option value={25}>25 per page</option>
 										<option value={50}>50 per page</option>
 										<option value={100}>100 per page</option>
 										<option value={200}>200 per page</option>
-									</select>
+									</Select>
 								)}
 							</FormField>
 						</div>

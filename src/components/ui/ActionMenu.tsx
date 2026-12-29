@@ -244,7 +244,7 @@ export function ActionMenu({
 				onKeyDown={handleTriggerKeyDown}
 				className={`min-w-6 min-h-6 inline-flex items-center justify-center ${
 					triggerClassName ??
-					"p-1 rounded-lg text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors cursor-pointer"
+					"p-1 rounded-lg text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring transition-colors cursor-pointer"
 				}`}
 			>
 				{triggerIcon ?? <MoreVertical size={14} aria-hidden="true" />}
@@ -277,7 +277,7 @@ export function ActionMenu({
 								closeMenu(false);
 								item.onSelect();
 							}}
-							className={`w-full text-left px-3 py-1.5 text-xs font-semibold flex items-center gap-2 cursor-pointer outline-none disabled:opacity-50 disabled:cursor-not-allowed ${getItemVariantClasses(item.variant)}`}
+							className={`w-full text-left px-3 py-1.5 text-xs font-semibold flex items-center gap-2 cursor-pointer focus-ring-inset disabled:opacity-50 disabled:cursor-not-allowed ${getItemVariantClasses(item.variant)}`}
 						>
 							{item.icon}
 							<span>{item.label}</span>
