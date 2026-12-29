@@ -27,6 +27,9 @@ import {
 import { ChipAction } from "./ui/ChipAction";
 import { FormField } from "./ui/FormField";
 import { IconButton } from "./ui/IconButton";
+import { Select } from "./ui/Select";
+import { TextArea } from "./ui/TextArea";
+import { TextInput } from "./ui/TextInput";
 
 export function CategoriesView() {
 	const {
@@ -333,22 +336,26 @@ export function CategoriesView() {
 					<div className="space-y-3 bg-gray-50 dark:bg-gray-900 p-3.5 rounded-xl border border-yellow-200 mt-1 shadow-sm">
 						<FormField label={`Category name for ${node.name}`} srOnly>
 							{(editNameId) => (
-								<input
+								<TextInput
 									id={editNameId}
 									type="text"
+									variant="default"
+									controlSize="sm"
 									value={editName}
 									onChange={(e) => setEditName(e.target.value)}
-									className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg px-2.5 py-1.5 dark:text-white font-bold text-xs"
+									className="w-full font-bold"
 								/>
 							)}
 						</FormField>
 						<FormField label={`Parent category for ${node.name}`} srOnly>
 							{(editParentSelectId) => (
-								<select
+								<Select
 									id={editParentSelectId}
+									variant="default"
+									controlSize="sm"
 									value={editParentId}
 									onChange={(e) => setEditParentId(e.target.value)}
-									className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg px-2.5 py-1.5 dark:text-white text-xs"
+									className="w-full"
 								>
 									<option value="root">📁 Root Level</option>
 									{aiFolders
@@ -358,18 +365,20 @@ export function CategoriesView() {
 												{f.name}
 											</option>
 										))}
-								</select>
+								</Select>
 							)}
 						</FormField>
 						<FormField label={`AI prompt context for ${node.name}`} srOnly>
 							{(editContextId) => (
-								<textarea
+								<TextArea
 									id={editContextId}
 									rows={2}
+									variant="default"
+									controlSize="sm"
 									value={editPromptContext}
 									onChange={(e) => setEditPromptContext(e.target.value)}
 									placeholder="AI prompt context keywords (optional)..."
-									className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg px-2.5 py-1.5 text-xs dark:text-white outline-none focus:ring-1 focus:ring-blue-500 resize-none font-sans"
+									className="w-full resize-none font-sans"
 								/>
 							)}
 						</FormField>
@@ -481,13 +490,15 @@ export function CategoriesView() {
 							</span>
 							<FormField label={`Subcategory name under ${node.name}`} srOnly>
 								{(subNameId) => (
-									<input
+									<TextInput
 										id={subNameId}
 										type="text"
+										variant="default"
+										controlSize="sm"
 										placeholder="Category name..."
 										value={inlineFolderName}
 										onChange={(e) => setInlineFolderName(e.target.value)}
-										className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded px-2.5 py-1.5 text-xs dark:text-white outline-none focus:ring-1 focus:ring-blue-500"
+										className="w-full"
 										onKeyDown={(e) => {
 											if (e.key === "Enter") handleInlineCreateFolder(node.id);
 											if (e.key === "Escape") setAddingUnderFolderId(null);
@@ -500,13 +511,15 @@ export function CategoriesView() {
 								srOnly
 							>
 								{(subContextId) => (
-									<input
+									<TextInput
 										id={subContextId}
 										type="text"
+										variant="default"
+										controlSize="none"
 										placeholder="AI Context prompt keywords (optional)..."
 										value={inlinePromptContext}
 										onChange={(e) => setInlinePromptContext(e.target.value)}
-										className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded px-2.5 py-1.5 text-[10px] dark:text-white outline-none focus:ring-1 focus:ring-blue-500"
+										className="w-full px-2.5 py-1.5 text-[10px]"
 										onKeyDown={(e) => {
 											if (e.key === "Enter") handleInlineCreateFolder(node.id);
 											if (e.key === "Escape") setAddingUnderFolderId(null);
@@ -666,9 +679,11 @@ export function CategoriesView() {
 										srOnly
 									>
 										{(propNameId) => (
-											<input
+											<TextInput
 												id={propNameId}
 												type="text"
+												variant="underline"
+												controlSize="none"
 												value={prop.name}
 												onChange={(e) =>
 													handleEditProposalValue(
@@ -677,7 +692,7 @@ export function CategoriesView() {
 														e.target.value,
 													)
 												}
-												className="font-bold text-gray-950 dark:text-white border-b border-gray-200 dark:border-gray-700 pb-1 mb-2 bg-transparent focus:border-purple-500 focus:outline-none w-full text-sm"
+												className="font-bold mb-2 w-full text-sm focus:border-purple-500"
 											/>
 										)}
 									</FormField>
@@ -686,9 +701,11 @@ export function CategoriesView() {
 										srOnly
 									>
 										{(propContextId) => (
-											<textarea
+											<TextArea
 												id={propContextId}
 												rows={2}
+												variant="default"
+												controlSize="sm"
 												value={prop.promptContext}
 												onChange={(e) =>
 													handleEditProposalValue(
@@ -697,7 +714,7 @@ export function CategoriesView() {
 														e.target.value,
 													)
 												}
-												className="text-xs text-gray-500 dark:text-gray-400 font-sans leading-relaxed bg-transparent focus:outline-none focus:border-purple-400 w-full resize-none mt-1 border border-transparent rounded-md p-1 hover:border-gray-100 focus:bg-gray-50 dark:focus:bg-gray-900"
+												className="text-gray-700 dark:text-gray-300 font-sans leading-relaxed w-full resize-none mt-1 focus:bg-gray-50 dark:focus:bg-gray-900"
 											/>
 										)}
 									</FormField>
@@ -761,13 +778,15 @@ export function CategoriesView() {
 							</span>
 							<FormField label="New root category name" srOnly>
 								{(rootNameId) => (
-									<input
+									<TextInput
 										id={rootNameId}
 										type="text"
+										variant="field"
+										controlSize="md"
 										placeholder="Category name (e.g. Design Inspiration)..."
 										value={inlineFolderName}
 										onChange={(e) => setInlineFolderName(e.target.value)}
-										className="w-full bg-white dark:bg-gray-900 border border-gray-300 dark:border-gray-700 rounded-xl px-3 py-2 text-xs dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+										className="w-full"
 										onKeyDown={(e) => {
 											if (e.key === "Enter") handleInlineCreateFolder(null);
 											if (e.key === "Escape") setAddingUnderFolderId(null);
@@ -780,13 +799,15 @@ export function CategoriesView() {
 								srOnly
 							>
 								{(rootContextId) => (
-									<input
+									<TextInput
 										id={rootContextId}
 										type="text"
+										variant="field"
+										controlSize="none"
 										placeholder="AI Context prompt keywords (optional)..."
 										value={inlinePromptContext}
 										onChange={(e) => setInlinePromptContext(e.target.value)}
-										className="w-full bg-white dark:bg-gray-900 border border-gray-300 dark:border-gray-700 rounded-xl px-3 py-2 text-[11px] dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+										className="w-full px-3 py-2 text-[11px]"
 										onKeyDown={(e) => {
 											if (e.key === "Enter") handleInlineCreateFolder(null);
 											if (e.key === "Escape") setAddingUnderFolderId(null);

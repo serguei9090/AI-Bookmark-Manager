@@ -20,7 +20,10 @@ const SHARED_PRIMITIVES_DISALLOWING_OUTLINE_NONE = new Set([
 	"src/components/ui/ActionMenu.tsx",
 	"src/components/ui/ChipAction.tsx",
 	"src/components/ui/IconButton.tsx",
+	"src/components/ui/RangeSlider.tsx",
 	"src/components/ui/Select.tsx",
+	"src/components/ui/TextArea.tsx",
+	"src/components/ui/TextInput.tsx",
 	"src/components/ui/ToggleSwitch.tsx",
 ]);
 
